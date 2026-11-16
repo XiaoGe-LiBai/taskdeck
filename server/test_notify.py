@@ -167,6 +167,44 @@ class SendTests(NotifyTestBase):
             notify.notify_async("标题")
         thread_cls.assert_not_called()
 
+    def test_account_global_uses_global_channels(self) -> None:
+        core.set_setting("notify_bark_url", "https://api.day.app/k")
+        resp = mock.MagicMock(status_code=200)
+        resp.json.return_value = {}
+        with mock.patch("requests.request", return_value=resp) as req:
+            result = notify.send_account({"notify_mode": "global"}, "标题")
+        self.assertTrue(result[0]["sent"])
+        self.assertIn("api.day.app", req.call_args.args[1])
+
+    def test_account_custom_uses_its_own_channel_config(self) -> None:
+        resp = mock.MagicMock(status_code=200)
+        resp.json.return_value = {"errcode": 0}
+        account = {
+            "notify_mode": "custom",
+            "notify_config": '{"channel":"wecom","url":"https://qy.example/account"}',
+        }
+        with mock.patch("requests.request", return_value=resp) as req:
+            result = notify.send_account(account, "标题", "正文")
+        self.assertTrue(result[0]["sent"])
+        self.assertEqual(req.call_args.args[1], "https://qy.example/account")
+
+    def test_account_disabled_does_not_send(self) -> None:
+        with mock.patch("requests.request") as req:
+            result = notify.send_account({"notify_mode": "disabled"}, "标题")
+        self.assertEqual(result, [])
+        req.assert_not_called()
+
+    def test_account_id_loads_persisted_preferences(self) -> None:
+        user_id = core.execute("INSERT INTO users(email,password_hash,status,created_time) VALUES(?,?,?,?)",
+                               ("u@example.test", "hash", "active", core.iso())).lastrowid
+        account_id = core.execute(
+            "INSERT INTO accounts(user_id,account_info,status,notify_mode,notify_config,bind_time,created_time,updated_time) VALUES(?,?,?,?,?,?,?,?)",
+            (user_id, "账号", "active", "disabled", "{}", core.iso(), core.iso(), core.iso()),
+        ).lastrowid
+        with mock.patch("requests.request") as req:
+            self.assertEqual(notify.send_account(account_id, "标题"), [])
+        req.assert_not_called()
+
 
 class RegisterHookTests(NotifyTestBase):
     """注册流程必须真的把事件推出去：api_auth 里有个同名的 `notify()` 接口函数，

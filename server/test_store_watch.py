@@ -136,12 +136,15 @@ class RunOnceTests(Base):
         created = watch.create_watch(self.account_id, "dual", {"lat": 1, "lon": 2})
         with mock.patch.object(watch, "probe", return_value=[
                 {"key": "同店", "title": "同店", "detail": "同店 2 个方案"}]), \
-             mock.patch("notify.notify_async") as notify_call:
+             mock.patch("notify.notify_account_async") as notify_call:
             first = watch.run_once(created)
             second = watch.run_once(created)
         self.assertEqual(len(first["new"]), 1)
         self.assertEqual(second["new"], [], "同一活动只通知一次")
         self.assertEqual(notify_call.call_count, 1)
+        notified_account, title, _content = notify_call.call_args.args
+        self.assertEqual(notified_account["id"], self.account_id)
+        self.assertIn("监控", title)
         stored = watch.list_watches(None)[0]
         self.assertEqual(stored["hits"], 1)
 
@@ -203,7 +206,7 @@ class HitHistoryTests(Base):
         created = watch.create_watch(self.account_id, "keyword", {"keyword": "披萨"})
         hit = {"key": "测试披萨店|12", "title": "测试披萨店", "detail": "返 5800 · 剩余 1"}
         with mock.patch.object(watch, "probe", return_value=[hit]), \
-             mock.patch("notify.notify_async"):
+             mock.patch("notify.notify_account_async"):
             watch.run_once(created)
         hits = watch.list_hits(created["id"], None)
         self.assertEqual(len(hits), 1)
@@ -223,14 +226,14 @@ class HitHistoryTests(Base):
         created = watch.create_watch(self.account_id, "dual", {"lat": 1, "lon": 2})
         hit = {"key": "同店", "title": "同店", "detail": "同店 2 个方案"}
         with mock.patch.object(watch, "probe", return_value=[hit]), \
-             mock.patch("notify.notify_async") as first_round:
+             mock.patch("notify.notify_account_async") as first_round:
             watch.run_once(created)
             watch.run_once(created)
         self.assertEqual(first_round.call_count, 1)
 
         self.assertEqual(watch.reset_seen(created["id"], None), 1)
         with mock.patch.object(watch, "probe", return_value=[hit]), \
-             mock.patch("notify.notify_async") as after_reset:
+             mock.patch("notify.notify_account_async") as after_reset:
             third = watch.run_once(created)
         self.assertEqual(len(third["new"]), 1, "重置去重后要能重新提醒")
         self.assertEqual(after_reset.call_count, 1)

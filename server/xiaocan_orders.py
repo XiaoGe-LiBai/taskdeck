@@ -279,7 +279,8 @@ def update_order(order_id: int, payload: dict[str, Any], account_ids: list[int] 
     core.execute(f"UPDATE xc_orders SET {sets} WHERE id=?", (*data.values(), order_id))
     # 只在状态真的变了才通知，否则每次编辑都会打扰一遍
     if "status" in data and new_status != old_status:
-        notify.notify_async("霸王餐订单状态变化", _status_line(order, old_status, new_status))
+        notify.notify_account_async(order.get("account_id"), "霸王餐订单状态变化",
+                                    _status_line(order, old_status, new_status))
     return get_order(order_id, account_ids) or {}
 
 

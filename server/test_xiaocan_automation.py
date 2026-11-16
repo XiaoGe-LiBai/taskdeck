@@ -49,6 +49,40 @@ class CatalogTests(unittest.TestCase):
             self.assertIn(task["key"], auto.REMINDER_RUNNERS)
 
 
+class OverviewRunFlagTests(unittest.TestCase):
+    def test_runnable_only_for_builtin_non_reminder(self) -> None:
+        accounts = [{"id": 1, "nickname": "甲", "account_info": "9001", "features": {}}]
+        out = auto.overview(accounts)
+        tasks = {task["key"]: task for group in out["groups"] for task in group["tasks"]}
+        self.assertTrue(tasks["flash_sale"]["runnable"])
+        self.assertFalse(tasks["checkin"]["runnable"])
+        self.assertFalse(tasks["coupon_remind"]["runnable"])
+        self.assertEqual(tasks["coupon_remind"]["kind"], "reminder")
+
+
+class RunNowTests(unittest.TestCase):
+    def test_builtin_task_uses_saved_params(self) -> None:
+        account = {"id": 9, "nickname": "甲", "account_info": "9009"}
+        with mock.patch.object(auto, "task_params", return_value={"draw_sec": 0.5}) as params:
+            with mock.patch("xiaocan_builtin.run", return_value="ok") as run:
+                out = auto.run_now(account, "free_lottery")
+        params.assert_called_once_with(9, "free_lottery")
+        run.assert_called_once_with(account, "free_lottery", {"draw_sec": 0.5})
+        self.assertEqual(out, "ok")
+
+    def test_script_task_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "青龙"):
+            auto.run_now({"id": 1}, "checkin")
+
+    def test_reminder_task_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "每日调度"):
+            auto.run_now({"id": 1}, "coupon_remind")
+
+    def test_unknown_task_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "未知任务"):
+            auto.run_now({"id": 1}, "nope")
+
+
 class ToggleRoutingTests(unittest.TestCase):
     def test_script_task_reads_account_features(self) -> None:
         task = auto.BY_KEY["checkin"]

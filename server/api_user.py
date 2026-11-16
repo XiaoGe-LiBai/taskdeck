@@ -1,6 +1,7 @@
 """/api/* 用户端接口：权益、积分、签到、转盘、邀请、公告、小蚕账号。"""
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
@@ -10,6 +11,7 @@ from flask import Blueprint, Response, abort, request, send_file
 
 import core
 import location
+import notify
 import runner_dispatch
 import vip
 import meituan_runner
@@ -983,6 +985,67 @@ def _own_account(account_id: int) -> dict:
     return dict(row)
 
 
+@bp.get("/xiaocan/accounts/<int:account_id>/notify-config")
+@core.require_login
+def account_notify_config(account_id: int):
+    account = _own_account(account_id)
+    if not account:
+        return core.fail("账号不存在")
+    try:
+        config = json.loads(account.get("notify_config") or "{}")
+    except (TypeError, ValueError):
+        config = {}
+    return core.ok({"notify_mode": account.get("notify_mode") or "global", "notify_config": config})
+
+
+@bp.put("/xiaocan/accounts/<int:account_id>/notify-config")
+@core.require_login
+def save_account_notify_config(account_id: int):
+    account = _own_account(account_id)
+    if not account:
+        return core.fail("账号不存在")
+    body = request.get_json(silent=True) or {}
+    mode = str(body.get("notify_mode") or "global").strip()
+    config = body.get("notify_config") or {}
+    if mode not in ("global", "custom", "disabled"):
+        return core.fail("通知模式不合法")
+    if not isinstance(config, dict):
+        return core.fail("通知配置必须是对象")
+    if mode == "custom":
+        channel = str(config.get("channel") or "")
+        spec = notify.CHANNELS.get(channel)
+        if not spec:
+            return core.fail("不支持的通知渠道")
+        missing = [field for field in spec["required"] if not str(config.get(field) or "").strip()]
+        if missing:
+            return core.fail(f"通知配置缺少：{', '.join(missing)}")
+    core.execute("UPDATE accounts SET notify_mode=?, notify_config=?, updated_time=? WHERE id=?",
+                 (mode, json.dumps(config, ensure_ascii=False), core.iso(), account_id))
+    return core.ok({"notify_mode": mode, "notify_config": config})
+
+
+@bp.post("/xiaocan/accounts/<int:account_id>/notify-test")
+@core.require_login
+def test_account_notify_config(account_id: int):
+    account = _own_account(account_id)
+    if not account:
+        return core.fail("账号不存在")
+    body = request.get_json(silent=True) or {}
+    mode = str(body.get("notify_mode") or account.get("notify_mode") or "global")
+    config = body.get("notify_config")
+    target = dict(account)
+    target["notify_mode"] = mode
+    if isinstance(config, dict):
+        target["notify_config"] = json.dumps(config, ensure_ascii=False)
+    result = notify.send_account(target, "小蚕账号推送测试", f"{account.get('nickname') or account.get('account_info')} 的专属推送配置可用")
+    if not result:
+        return core.fail("该账号当前为静音模式")
+    failed = [item for item in result if not item.get("sent")]
+    if failed:
+        return core.fail(failed[0].get("error") or "发送失败")
+    return core.ok({"sent": True})
+
+
 @bp.put("/xiaocan/accounts/<int:account_id>/features/<path:name>")
 @core.require_login
 def toggle_feature(account_id: int, name: str):
@@ -1410,6 +1473,25 @@ def xiaocan_automation_toggle(account_id: int, task_key: str):
     except Exception as exc:
         return core.fail(f"保存失败：{exc}")
     return core.ok(result)
+
+
+@bp.post("/xiaocan/accounts/<int:account_id>/automation/<task_key>/run")
+@core.require_login
+def xiaocan_automation_run_now(account_id: int, task_key: str):
+    """单账号「立即执行」内置任务；脚本任务与提醒任务会返回可操作的拒绝原因。"""
+    account = _own_account(account_id)
+    if not account:
+        return core.fail("账号不存在")
+    account["features"] = xc.account_features(account_id)
+    try:
+        output = xiaocan_automation.run_now(account, task_key)
+    except ValueError as exc:
+        return core.fail(str(exc))
+    except Exception as exc:
+        xiaocan_stats.record_job(account_id, task_key, "failed", str(exc))
+        return core.fail(f"执行失败：{exc}")
+    xiaocan_stats.record_job(account_id, task_key, "success", output)
+    return core.ok({"output": output})
 
 
 @bp.get("/xiaocan/accounts/<int:account_id>/automation/<task_key>/params")

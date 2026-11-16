@@ -321,7 +321,8 @@ def run_once(watch: dict) -> dict:
                  (time.time(), "", len(fresh), watch["id"]))
     if fresh:
         titles = "；".join(f"{i['title']}（{i['detail']}）" for i in fresh[:5])
-        notify.notify_async("店铺监控命中", f"监控 #{watch['id']}（{watch['kind']}）发现 {len(fresh)} 条：{titles}")
+        notify.notify_account_async(dict(account), "店铺监控命中",
+                                    f"监控 #{watch['id']}（{watch['kind']}）发现 {len(fresh)} 条：{titles}")
         stats.record_job(watch["account_id"], "store_watch", "success", f"新增 {len(fresh)} 条")
     return {"new": fresh, "scanned": len(found)}
 

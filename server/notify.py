@@ -203,6 +203,60 @@ def send_all(title: str, content: str = "") -> list[dict[str, Any]]:
     return [send(name, title, content) for name in enabled_channels()]
 
 
+def _account_notify(account: dict | int | None) -> tuple[str, dict[str, str]]:
+    if account is None:
+        return "global", {}
+    if isinstance(account, int):
+        row = core.query_one("SELECT notify_mode, notify_config FROM accounts WHERE id=?", (account,))
+        account = dict(row) if row else {}
+    mode = str(account.get("notify_mode") or "global")
+    try:
+        config = json.loads(account.get("notify_config") or "{}")
+    except (TypeError, ValueError):
+        config = {}
+    return mode if mode in ("global", "custom", "disabled") else "global", config if isinstance(config, dict) else {}
+
+
+def send_account(account: dict | int | None, title: str, content: str = "") -> list[dict[str, Any]]:
+    mode, config = _account_notify(account)
+    if mode == "disabled":
+        return []
+    if mode == "global":
+        return send_all(title, content)
+    channel = str(config.get("channel") or "")
+    if channel not in CHANNELS:
+        return [{"channel": channel, "sent": False, "error": "未知渠道"}]
+    spec = CHANNELS[channel]
+    cfg = {field: str(config.get(field) or "").strip() for field in spec["fields"]}
+    missing = [field for field in spec["required"] if not cfg.get(field)]
+    if missing:
+        return [{"channel": channel, "sent": False, "error": f"缺少配置：{', '.join(missing)}"}]
+    try:
+        request = build_request(channel, cfg, title, content)
+        resp = requests.request(request["method"], request["url"], timeout=TIMEOUT, **request["kwargs"])
+        try:
+            payload = resp.json()
+        except ValueError:
+            payload = None
+        ok, detail = _ok(channel, payload)
+        if resp.status_code >= 400:
+            ok, detail = False, f"HTTP {resp.status_code} {str(payload)[:200]}"
+    except Exception as exc:
+        ok, detail = False, f"{type(exc).__name__}: {exc}"
+    return [{"channel": channel, "sent": ok, "error": "" if ok else detail}]
+
+
+def notify_account_async(account: dict | int | None, title: str, content: str = "") -> None:
+    mode, config = _account_notify(account)
+    if mode == "disabled":
+        return
+    if mode == "global" and not enabled_channels():
+        return
+    if mode == "custom" and not config.get("channel"):
+        return
+    threading.Thread(target=send_account, args=(account, title, content), daemon=True).start()
+
+
 def notify_async(title: str, content: str = "") -> None:
     """业务事件用：没有渠道配置时零开销，有则丢到后台线程，不阻塞请求。"""
     if not enabled_channels():

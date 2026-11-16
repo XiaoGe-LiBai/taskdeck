@@ -24,7 +24,7 @@ class DualRebateSnapshotTests(unittest.TestCase):
         account = {'id': 1, 'latitude': '1', 'longitude': '2', 'city_code': '440300'}
         groups = [[{'name': '同店', 'items': []}], [], []]
         with mock.patch.object(builtin.store_watch, 'dual_groups', side_effect=groups), \
-             mock.patch.object(builtin.notify, 'notify_async') as notify:
+             mock.patch.object(builtin.notify, 'notify_account_async') as notify:
             first = builtin.dual_rebate(account, {'notify_on_initial': False, 'confirm_removal': True})
             second = builtin.dual_rebate(account, {'notify_on_initial': False, 'confirm_removal': True})
             third = builtin.dual_rebate(account, {'notify_on_initial': False, 'confirm_removal': True})

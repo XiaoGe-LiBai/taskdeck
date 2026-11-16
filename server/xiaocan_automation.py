@@ -485,6 +485,24 @@ def task_enabled(task: dict, account: dict, flags: dict[tuple[int, str], bool]) 
     return False
 
 
+def run_now(account: dict, task_key: str) -> str:
+    """页面「立即执行」：只允许本服务确有执行器的内置任务。
+
+    脚本任务的执行权在青龙，提醒任务要做跨账号汇总并等待调度时刻，这两类
+    在这里直接拒绝并说明原因，避免页面显示「执行成功」但其实什么都没跑。
+    """
+    task = BY_KEY.get(task_key)
+    if not task:
+        raise ValueError("未知任务")
+    if task.get("executor") != "builtin":
+        raise ValueError("该任务由青龙脚本执行，请在青龙面板立即运行对应任务")
+    if task.get("kind") == "reminder":
+        raise ValueError("提醒任务由每日调度执行，不支持单账号立即运行")
+    import xiaocan_builtin
+
+    return xiaocan_builtin.run(account, task_key, task_params(account["id"], task_key))
+
+
 def set_task(account: dict, task_key: str, enabled: bool) -> dict:
     """按任务定义决定往哪张表写。返回 {enabled} 供前端确认。"""
     task = BY_KEY.get(task_key)
@@ -532,6 +550,10 @@ def overview(accounts: list[dict]) -> dict:
                 "vip": task.get("vip", ""),
                 "time_label": task["time_label"],
                 "executor": task["executor"],
+                "kind": task.get("kind", ""),
+                # 提醒任务要等每日调度按账号并发检查，不能从页面单跑；
+                # 脚本任务在青龙执行，页面只负责开关。
+                "runnable": task["executor"] == "builtin" and not task.get("kind"),
                 "script": task.get("script", ""),
                 "param_defs": task.get("param_defs") or [],
                 "enabled_account_ids": enabled_ids,
@@ -649,31 +671,32 @@ def _enabled_accounts_for(task_key: str) -> list[dict]:
 
 
 def credential_reminders() -> str:
-    """凭据到期预警：按各账号自己的「提前天数」判断。"""
+    """凭据到期预警：按账号判断并走各自通知配置。"""
     from datetime import timedelta
 
-    lines = []
-    for row in _enabled_accounts_for("credential_remind"):
-        days = int(task_params(row["id"], "credential_remind").get("warn_days") or 3)
-        expire = core.parse_iso(row.get("token_expire"))
+    count = 0
+    for account in _enabled_accounts_for("credential_remind"):
+        days = int(task_params(account["id"], "credential_remind").get("warn_days") or 3)
+        expire = core.parse_iso(account.get("token_expire"))
         if not expire or expire > core.now_dt() + timedelta(days=days):
             continue
-        name = (row.get("remark") or row.get("nickname") or row["account_info"] or "").strip()
-        lines.append(f"{name}（silk {row['account_info']}）将于 {row['token_expire'][:16]} 到期")
-    if not lines:
-        return ""
-    notify.notify_async(
-        f"小蚕凭据 {len(lines)} 个即将到期",
-        "请尽快重新扫码绑定，否则任务会静默失败：\n" + "\n".join(lines[:20]),
-    )
-    return f"{len(lines)} 个凭据即将到期"
+        name = (account.get("remark") or account.get("nickname")
+                or account["account_info"] or "").strip()
+        line = f"{name}（silk {account['account_info']}）将于 {account['token_expire'][:16]} 到期"
+        notify.notify_account_async(
+            account,
+            "小蚕凭据即将到期",
+            "请尽快重新扫码绑定，否则任务会静默失败：\n" + line,
+        )
+        count += 1
+    return f"{count} 个凭据即将到期" if count else ""
 
 
 def coupon_reminders() -> str:
-    """卡券/红包到期提醒：每账号一次网关请求，串行 + 间隔。"""
+    """卡券/红包到期提醒：每账号一次网关请求并单独推送。"""
     import xiaocan_console
 
-    lines = []
+    count = 0
     for account in _enabled_accounts_for("coupon_remind"):
         hours = int(task_params(account["id"], "coupon_remind").get("warn_hours") or 168)
         horizon = time.time() + hours * 3600
@@ -681,24 +704,27 @@ def coupon_reminders() -> str:
             result = xiaocan_console.overview(account, ("cards", "redpacks"))
         except Exception:
             continue
+        name = account.get("nickname") or account["account_info"]
+        lines = []
         cards = (result.get("data") or {}).get("cards") or {}
         for card in cards.get("items") or []:
             expire = int(card.get("expire_time") or 0)
             if expire and expire <= horizon:
-                lines.append(f"{account.get('nickname') or account['account_info']}：{card['name']} 到期")
+                lines.append(f"{name}：{card['name']} 到期")
         redpacks = (result.get("data") or {}).get("redpacks") or {}
         for redpack in redpacks.get("items") or []:
             expire = int(redpack.get("end_time") or 0)
             if expire and expire <= horizon:
-                lines.append(f"{account.get('nickname') or account['account_info']}：红包 {redpack['name']} 到期")
+                lines.append(f"{name}：红包 {redpack['name']} 到期")
+        if lines:
+            notify.notify_account_async(
+                account,
+                f"小蚕 {len(lines)} 项资产即将到期",
+                "\n".join(lines[:20]),
+            )
+            count += len(lines)
         time.sleep(1.5)  # 别把网关打急
-    if not lines:
-        return ""
-    notify.notify_async(
-        f"小蚕 {len(lines)} 项资产即将到期",
-        "\n".join(lines[:20]),
-    )
-    return f"{len(lines)} 项资产即将到期"
+    return f"{count} 项资产即将到期" if count else ""
 
 
 REMINDER_RUNNERS = {

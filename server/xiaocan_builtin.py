@@ -247,7 +247,8 @@ def dual_rebate(account: dict, params: dict) -> str:
         conn.execute("INSERT OR REPLACE INTO xc_dual_rebate_snapshots(account_id,snapshot,updated_at) VALUES(?,?,?)",
                      (account["id"], json.dumps({"stores": current, "pending_missing": {}}, ensure_ascii=False), core.iso()))
         if params.get("notify_on_initial", True) and current:
-            notify.notify_async(f"同店多方案基准：{len(current)} 家", "、".join(list(current)[:20]))
+            notify.notify_account_async(account, f"同店多方案基准：{len(current)} 家",
+                                        "、".join(list(current)[:20]))
         return f"建立首轮基准：{len(current)} 家"
 
     previous = previous if isinstance(previous, dict) else {}
@@ -271,7 +272,7 @@ def dual_rebate(account: dict, params: dict) -> str:
                  (account["id"], json.dumps({"stores": updated, "pending_missing": pending}, ensure_ascii=False), core.iso()))
     if new_names or removed:
         changes = [*(f"新增：{name}" for name in sorted(new_names)), *(f"确认下架：{name}" for name in sorted(removed))]
-        notify.notify_async("同店多方案变化", "\n".join(changes[:30]))
+        notify.notify_account_async(account, "同店多方案变化", "\n".join(changes[:30]))
     return f"当前 {len(current)} 家，新增 {len(new_names)} 家，确认下架 {len(removed)} 家"
 
 

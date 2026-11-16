@@ -361,7 +361,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   brand_panel_id INTEGER,
   bind_time TEXT NOT NULL,
   created_time TEXT NOT NULL,
-  updated_time TEXT NOT NULL
+  updated_time TEXT NOT NULL,
+  notify_mode TEXT NOT NULL DEFAULT 'global',
+  notify_config TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_acc_user ON accounts(user_id);
 
@@ -703,6 +705,10 @@ def migrate(db=None) -> None:
         ],
         "email_codes": [
             ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ],
+        "accounts": [
+            ("notify_mode", "TEXT NOT NULL DEFAULT 'global'"),
+            ("notify_config", "TEXT NOT NULL DEFAULT '{}'"),
         ],
         "projects": [
             ("description", "TEXT NOT NULL DEFAULT ''"),

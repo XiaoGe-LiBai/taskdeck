@@ -201,7 +201,7 @@ class UseFreeCardTests(Base):
 class StatusFlowTests(Base):
     def test_notify_only_when_status_changes(self) -> None:
         order = self.make()
-        with mock.patch("notify.notify_async") as notify_call:
+        with mock.patch("notify.notify_account_async") as notify_call:
             orders.update_order(order["id"], {"note": "改了备注"})
             self.assertEqual(notify_call.call_count, 0, "只改备注不该打扰用户")
             orders.update_order(order["id"], {"status": "pending"})
@@ -211,9 +211,10 @@ class StatusFlowTests(Base):
 
     def test_notification_uses_readable_labels(self) -> None:
         order = self.make(store_name="测试披萨店")
-        with mock.patch("notify.notify_async") as notify_call:
+        with mock.patch("notify.notify_account_async") as notify_call:
             orders.update_order(order["id"], {"status": "auditing"})
-        title, content = notify_call.call_args.args
+        account_id, title, content = notify_call.call_args.args
+        self.assertEqual(account_id, self.account_id)
         self.assertIn("状态", title)
         self.assertIn("测试披萨店", content)
         self.assertIn("待提交 → 审核中", content)
@@ -233,7 +234,7 @@ class StatusFlowTests(Base):
         """提交单号会把状态推进到审核中，同样该有一次通知。"""
         order = self.make(order_sn="abc12345678")
         with mock.patch.object(methods, "call", return_value={}), \
-             mock.patch("notify.notify_async") as notify_call:
+             mock.patch("notify.notify_account_async") as notify_call:
             orders.submit_platform_order_id(order["id"], "MT-1")
         self.assertEqual(notify_call.call_count, 1)
 

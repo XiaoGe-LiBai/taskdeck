@@ -203,6 +203,8 @@ def serialize_account(account: dict, admin: bool = False) -> dict:
         "bind_time": account["bind_time"],
         "created_time": account["created_time"],
         "updated_time": account["updated_time"],
+        "notify_mode": account.get("notify_mode") or "global",
+        "notify_config": account.get("notify_config") or "{}",
         "features": account_features(account["id"]),
         "redeem": redeem_of(account["id"]),
         "signup": latest_signup(account["id"]),
