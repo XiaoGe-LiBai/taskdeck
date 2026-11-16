@@ -42,15 +42,15 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: '📊',
     items: [
       { key: 'dashboard', href: '/dashboard', label: '控制台', userOk: true },
-      { key: 'assistant', href: '/dashboard/assistant', label: '助手看板', userOk: true },
     ],
   },
   {
     label: '业务工具',
     icon: '💼',
     items: [
-      { key: 'xiaocan', href: '/dashboard/xiaocan', label: '小蚕', userOk: true },
-      { key: 'stores', href: '/dashboard/stores', label: '附近霸王餐', userOk: true },
+      // 小蚕助手工作台：账号、自动任务、抢单预约、资产、订单、监控与工具、
+      // 运行日志、绑定设置都在这一页的页签里；不再保留独立的旧入口。
+      { key: 'xiaocan', href: '/dashboard/xiaocan', label: '小蚕助手', userOk: true },
       { key: 'yyb', href: '/dashboard/yyb', label: '应用宝', userOk: true },
       { key: 'market', href: '/dashboard/market', label: '项目市场', aliases: ['/dashboard/submit'], userOk: true },
     ],

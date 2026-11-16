@@ -152,6 +152,8 @@ export type PanelAccountRow = {
   brand_panel_name: string;
   brand_panel_remark: string;
   features: Record<string, boolean>;
+  notify_mode: 'global' | 'custom' | 'disabled';
+  notify_config: string;
 };
 
 export type PanelCardRow = {

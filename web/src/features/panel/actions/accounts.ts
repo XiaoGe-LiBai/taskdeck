@@ -103,6 +103,42 @@ export async function signupAccountAction(
     : `ok:已提交，状态 ${status}${note}`;
 }
 
+function accountNotifyPayload(formData: FormData) {
+  const mode = String(formData.get('notify_mode') ?? 'global');
+  const channel = String(formData.get('channel') ?? '');
+  return {
+    notify_mode: mode,
+    notify_config: mode === 'custom'
+      ? {
+          channel,
+          url: String(formData.get('url') ?? '').trim(),
+          secret: String(formData.get('secret') ?? '').trim(),
+          token: String(formData.get('token') ?? '').trim(),
+          chat_id: String(formData.get('chat_id') ?? '').trim(),
+        }
+      : {},
+  };
+}
+
+export async function saveAccountNotifyAction(_state: _prev, formData: FormData): Promise<string> {
+  const id = Number(formData.get('account_id'));
+  if (!id) {
+    return 'error:缺少账号 ID';
+  }
+  const result = await panelSend('PUT', `/xiaocan/accounts/${id}/notify-config`, accountNotifyPayload(formData));
+  revalidatePath('/dashboard/accounts');
+  return result.ok ? 'ok:推送配置已保存' : `error:${result.msg || '保存失败'}`;
+}
+
+export async function testAccountNotifyAction(_state: _prev, formData: FormData): Promise<string> {
+  const id = Number(formData.get('account_id'));
+  if (!id) {
+    return 'error:缺少账号 ID';
+  }
+  const result = await panelSend('POST', `/xiaocan/accounts/${id}/notify-test`, accountNotifyPayload(formData));
+  return result.ok ? 'ok:测试消息已发送' : `error:${result.msg || '发送失败'}`;
+}
+
 export async function deleteAccountAction(_state: _prev, formData: FormData): Promise<string> {
   const id = Number(formData.get('account_id'));
   const result = await panelSend('DELETE', `/xiaocan/accounts/${id}`);

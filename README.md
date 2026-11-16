@@ -167,7 +167,7 @@ GET /api/xiaocan/accounts/<id>/stores/explore?lat=&lon=&city_code=
 
 三种接口的列表字段名各不相同（`feed_items` / `promotion_list` / `list`），后端统一补一个 `items` 数组给前端。`limit` 上限 20；定位参数缺失或越界会在本地直接 400，不发无效请求。
 
-面板入口：侧栏「业务 → 附近霸王餐」(`/dashboard/stores`)，可选账号、填经纬度/城市码，在「附近外卖 / 搜索店铺 / 到店团购」间切换并翻页。定位只随请求传递，不落库。
+面板入口：「小蚕助手 → 监控与工具」(`/dashboard/xiaocan?tab=monitor`)，可选账号、按定位在「附近外卖 / 搜索店铺 / 到店团购」间切换并翻页。定位只随请求传递，不落库。
 
 ### 自动化任务（秒杀 / 日常 / 资产提醒）
 
@@ -350,11 +350,11 @@ DELETE /api/xiaocan/watch/<id>
 - 结果缓存 120 秒，`?force=1` 可强制重校；
 - 接口 `GET /api/xiaocan/time` 返回 `synced / source / offset_ms / round_trip_ms / server_time / error`，失败不抛异常，只回报原因。
 
-面板「助手看板 → 任务调度中心」会显示 `授时 +35ms · 源 sntp:ntp.aliyun.com · 往返 60ms` 这样的状态。
+小蚕助手「总览」会显示 `授时 +35ms · 源 sntp:ntp.aliyun.com · 往返 60ms` 这样的状态。
 
 ### 美团账号
 
-面板「助手看板 → 美团账号」支持：扫码登录（美团 App 扫码 → 手机确认 → 自动存凭证）、手工粘贴凭证、绑定到小蚕账号、领取福利社券。
+小蚕助手「监控与工具 → 美团账号」支持：扫码登录（美团 App 扫码 → 手机确认 → 自动存凭证）、手工粘贴凭证、绑定到小蚕账号、领取福利社券。
 
 ```
 POST /api/xiaocan/meituan/auth/start     发起扫码，返回二维码 data URL
@@ -381,11 +381,24 @@ POST /api/xiaocan/accounts/<id>/call         {"action":"get_lottery_info","param
 POST /api/admin/xiaocan/accounts/<id>/call   管理员代任意账号执行
 ```
 
-面板「助手看板 → 小蚕工具箱」每组按钮可直接执行，带参数的动作会在按钮旁出现输入框。
+小蚕助手「监控与工具 → 小蚕工具箱」每组按钮可直接执行，带参数的动作会在按钮旁出现输入框。
 
-### 助手看板
+### 小蚕助手统一工作台
 
-面板「业务 → 助手看板」(`/dashboard/assistant`)：
+面板「业务工具 → 小蚕助手」(`/dashboard/xiaocan`) 已把原独立小蚕面板的账号、
+自动任务、抢单预约、资产福利、订单、店铺监控与工具、运行日志、绑定设置收进同一
+页面。页面按登录用户隔离数据，不复用原版无鉴权的全局 API。独立的旧入口
+`/dashboard/assistant` 与 `/dashboard/stores` 已删除，不再保留重定向。
+
+- 顶部 9 个页签：总览 / 账号 / 自动任务 / 抢单预约 / 资产福利 / 订单 / 监控与工具 /
+  运行日志 / 绑定与设置；切过的页签保留状态，避免反复请求网关。
+- 内置自动任务支持「立即执行」，脚本任务会明确提示去青龙运行；「执行日常」走
+  元宝签到 → 会员签到抽奖 → 任务总览。
+- 账号卡片内仍有任务开关、专属推送、大牌券报名、资产与福利折叠面板。
+- 页面数据源仍是本站 `/api/xiaocan/*` 接口，账号归属、管理员权限、订单与日志
+  都走同一套数据库和鉴权。
+
+#### 总览页签
 
 - **累计到账返现** = 已完成订单返现之和；**在途/待入账** = pending + auditing；**今日已省外卖费** = 今天创建、未被拒/取消的返现之和（口径与开源版一致）
 - 近 7 天返现柱状、订单状态/平台分布
@@ -401,6 +414,30 @@ POST   /api/xiaocan/accounts/<id>/grab
 ```
 
 订单与日志存本项目的 `xc_orders` / `xc_job_logs` 表；抢单成功会自动落一条在途订单。
+
+### 从独立小蚕面板迁移数据
+
+合并工作台不会自动读取旧面板的数据库，避免误覆盖本站账号。需要把原
+`xiaocan-assistant` 的账号、任务开关、订单、运行日志和美团凭证搬过来时，先停旧面板、
+备份本站数据卷，再用一次性工具（默认 dry-run，不改业务数据；执行前仍建议备份数据卷）：
+
+```bash
+# 先预演，核对账号数量、任务映射与跳过原因
+python3 server/tools/import_xiaocan_assistant.py \
+  --source /path/to/xiaocan-assistant/data/xiaocan.db \
+  --owner-email you@example.com
+
+# 确认后实际迁移（本站同一 owner 下按 silk_id 去重）
+python3 server/tools/import_xiaocan_assistant.py \
+  --source /path/to/xiaocan-assistant/data/xiaocan.db \
+  --owner-email you@example.com --apply
+```
+
+- 账号默认只新增、不覆盖；确实要用旧面板的 token/昵称覆盖，才加 `--overwrite`。
+- 任务开关会映射到本站 `account_features` / `automation_flags`；本站没有执行路径的
+  旧任务会列在输出里跳过，不会塞一个假的开关。
+- 旧面板的店铺预约/监听不自动恢复：活动可能已过期，强行重放有重复下单风险。
+- 旧面板的 `cron_time` 与本站固定调度不兼容，开关迁移后请在本站复核执行时段。
 
 ### WAF 熔断
 
@@ -435,9 +472,9 @@ python3 docker/verify-image.py taskdeck:verify --browser
 
 发布工作流先构建候选镜像，在镜像内执行离线测试并验证管理员配置、重建、口令轮换、图标、非 root 权限及进程故障，成功后推送同一镜像。提供 `latest`、`main` 和 `sha-完整提交号` 标签；生产可固定 digest，OCI `org.opencontainers.image.revision` 对应源码提交。
 
-### 可选：接入第三方「小蚕小帮手」（仅本机）
+### 可选：保留旧独立小蚕面板做对照（已不需要）
 
-社区版 `xiaocan-assistant 1.0.1` 提供抢单/预约/多渠道通知，**没有 LICENSE，属未授权代码**：只在本机构建、不随镜像发布，源码也不进本仓库。
+统一工作台已覆盖原面板的日常功能，正常使用**不需要**再启动 8690 服务。仅当需要逐页对照旧版行为时才启用下面的 profile。社区版 `xiaocan-assistant 1.0.1` **没有 LICENSE，属未授权代码**：只在本机构建、不随镜像发布，源码也不进本仓库。
 
 ```bash
 # 1) 在源码目录构建一次

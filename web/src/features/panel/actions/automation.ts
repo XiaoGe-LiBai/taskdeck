@@ -14,6 +14,9 @@ export type AutomationTask = {
   time_label: string;
   /** script=青龙脚本按 cron 跑；builtin=本服务按时段执行 */
   executor: 'script' | 'builtin';
+  kind: string;
+  /** 后端有可执行器、可在页面立即运行（内置日常/抢券） */
+  runnable: boolean;
   script: string;
   /** 只有真会用这些参数的任务才有定义 */
   param_defs: ParamDef[];
@@ -59,6 +62,22 @@ export async function toggleAutomationTaskAction(
     return { ok: false, error: resp.msg || '保存失败' };
   }
   return { ok: true, enabled: Boolean(resp.data.enabled) };
+}
+
+/** 立即执行内置任务；脚本任务/提醒任务由后端给出明确拒绝原因。 */
+export async function runAutomationTaskNowAction(
+  accountId: number,
+  taskKey: string,
+): Promise<{ ok: true; output: string } | { ok: false; error: string }> {
+  const resp = await panelSend<{ output: string }>(
+    'POST',
+    `/xiaocan/accounts/${accountId}/automation/${encodeURIComponent(taskKey)}/run`,
+    {},
+  );
+  if (!resp.ok || !resp.data) {
+    return { ok: false, error: resp.msg || '执行失败' };
+  }
+  return { ok: true, output: resp.data.output || '执行完成' };
 }
 
 export type ParamOption = { label: string; value: string | number };

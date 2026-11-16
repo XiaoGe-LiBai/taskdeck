@@ -2,9 +2,11 @@
 
 import type { AutomationGroup, AutomationOverview, AutomationTask, ParamDef } from './actions/automation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { runXiaocanDailyForAccountAction } from './actions';
 import {
   fetchAutomationAction,
   getAutomationParamsAction,
+  runAutomationTaskNowAction,
   saveAutomationParamsAction,
   toggleAutomationTaskAction,
 } from './actions/automation';
@@ -56,7 +58,9 @@ const TaskCard = (props: {
   accounts: Array<{ id: number; nickname: string; account_info: string }>;
   activeAccountId: number;
   pending: boolean;
+  running: boolean;
   onToggle: (task: AutomationTask, enabled: boolean) => Promise<void>;
+  onRun: (task: AutomationTask) => Promise<void>;
   onOpenParams: (task: AutomationTask) => void;
 }) => {
   const enabled = props.task.enabled_account_ids.includes(props.activeAccountId);
@@ -105,18 +109,35 @@ const TaskCard = (props: {
 
       <p className="text-xs/5 text-muted-foreground">{props.task.tip}</p>
 
-      {hasParams && (
-        <button
-          type="button"
-          onClick={() => props.onOpenParams(props.task)}
-          className="
-            self-start rounded-md border px-2 py-1 text-xs
-            hover:bg-muted
-          "
-        >
-          参数
-        </button>
-      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hasParams && (
+          <button
+            type="button"
+            onClick={() => props.onOpenParams(props.task)}
+            className="
+              rounded-md border px-2 py-1 text-xs
+              hover:bg-muted
+            "
+          >
+            参数
+          </button>
+        )}
+        {props.task.runnable && (
+          <button
+            type="button"
+            disabled={props.running || !props.activeAccountId}
+            onClick={() => void props.onRun(props.task)}
+            className="
+              rounded-md bg-brand-gradient px-2 py-1 text-xs font-medium
+              text-white shadow-sm transition-all
+              hover:opacity-95
+              disabled:opacity-50
+            "
+          >
+            {props.running ? '执行中…' : '立即执行'}
+          </button>
+        )}
+      </div>
 
       <div className="mt-auto rounded-md border bg-muted/30 px-2.5 py-2">
         <div className="mb-1.5 flex items-center justify-between text-xs">
@@ -406,6 +427,8 @@ export const XiaocanAutomation = (props: {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [editing, setEditing] = useState<AutomationTask | null>(null);
   const [activeTab, setActiveTab] = useState<AutomationGroup['key']>('member');
+  const [runningTask, setRunningTask] = useState('');
+  const [runningDaily, setRunningDaily] = useState(false);
 
   const load = useCallback(async () => {
     const result = await fetchAutomationAction();
@@ -448,6 +471,39 @@ export const XiaocanAutomation = (props: {
     });
   };
 
+  const runNow = async (task: AutomationTask) => {
+    if (!activeAccountId) {
+      return;
+    }
+    setRunningTask(task.key);
+    setMessage(null);
+    const result = await runAutomationTaskNowAction(activeAccountId, task.key);
+    setRunningTask('');
+    setMessage({
+      ok: result.ok,
+      text: result.ok
+        ? `${task.label}：${result.output}`
+        : `${task.label}：${result.error}`,
+    });
+    if (result.ok) {
+      void load();
+    }
+  };
+
+  const runDaily = async () => {
+    if (!activeAccountId) {
+      return;
+    }
+    setRunningDaily(true);
+    setMessage(null);
+    const result = await runXiaocanDailyForAccountAction(activeAccountId);
+    setRunningDaily(false);
+    setMessage({
+      ok: result.ok,
+      text: result.summary || result.msg || '日常任务已执行',
+    });
+  };
+
   const groups = data?.groups ?? [];
   // 左右切换：一次只显示一个分组，避免三组卡片一屏堆到底
   const activeGroup = groups.find(group => group.key === activeTab) ?? groups[0];
@@ -472,25 +528,41 @@ export const XiaocanAutomation = (props: {
         title="自动化任务"
         description="多账号独立开关；脚本任务交给青龙按 cron 跑，内置任务由本服务按时段执行"
         actions={(
-          <label className="
-            flex items-center gap-2 text-xs text-muted-foreground
-          "
-          >
-            当前账号
-            <select
-              value={activeAccountId}
-              onChange={event => setActiveId(Number(event.target.value))}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="
+              flex items-center gap-2 text-xs text-muted-foreground
+            "
+            >
+              当前账号
+              <select
+                value={activeAccountId}
+                onChange={event => setActiveId(Number(event.target.value))}
+                className="
+                  h-8 rounded-md border bg-background px-2 text-sm
+                  text-foreground
+                "
+              >
+                {accounts.map(account => (
+                  <option key={account.id} value={account.id}>
+                    {account.nickname?.trim() || account.account_info}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={runningDaily || !activeAccountId}
+              onClick={() => void runDaily()}
               className="
-                h-8 rounded-md border bg-background px-2 text-sm text-foreground
+                h-8 rounded-md bg-brand-gradient px-3 text-xs font-medium
+                text-white shadow-sm transition-all
+                hover:opacity-95
+                disabled:opacity-50
               "
             >
-              {accounts.map(account => (
-                <option key={account.id} value={account.id}>
-                  {account.nickname?.trim() || account.account_info}
-                </option>
-              ))}
-            </select>
-          </label>
+              {runningDaily ? '执行中…' : '执行日常'}
+            </button>
+          </div>
         )}
       >
         <div className="
@@ -595,7 +667,9 @@ export const XiaocanAutomation = (props: {
                     accounts={accounts}
                     activeAccountId={activeAccountId}
                     pending={pending === task.key}
+                    running={runningTask === task.key}
                     onToggle={toggle}
+                    onRun={runNow}
                     onOpenParams={setEditing}
                   />
                 ))}

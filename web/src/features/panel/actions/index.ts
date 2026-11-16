@@ -21,8 +21,10 @@ export {
   refreshAccountLevelAction,
   refreshAccountLevelsAction,
   refreshOwnAccountLevelAction,
+  saveAccountNotifyAction,
   setAccountExpireAction,
   signupAccountAction,
+  testAccountNotifyAction,
   toggleAccountFeatureAction,
   toggleAccountStatusAction,
   toggleOwnFeatureAction,
@@ -32,6 +34,12 @@ export {
   deleteAnnouncementAction,
   saveAnnouncementAction,
 } from './announcements';
+
+export {
+  runAutomationTaskNowAction,
+} from './automation';
+
+export type { AutomationGroup, AutomationOverview, AutomationTask, ParamDef, ParamOption } from './automation';
 
 export {
   deleteCardsAction,

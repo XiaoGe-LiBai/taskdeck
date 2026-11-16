@@ -131,7 +131,7 @@ export async function clearJobLogsAction(): Promise<string> {
   if (!resp.ok) {
     return `error:${resp.msg || '清空失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return `ok:已清空 ${resp.data?.cleared ?? 0} 条日志`;
 }
 
@@ -299,7 +299,7 @@ export async function scheduleGrabAction(_prev: string, formData: FormData): Pro
   if (!resp.ok || !resp.data) {
     return `error:${resp.msg || '提交失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return `ok:任务 ${resp.data.id} 已排队，计划 ${resp.data.at}`;
 }
 
@@ -320,7 +320,7 @@ export async function callXiaocanAction(
   if (!resp.ok) {
     return { ok: false, msg: resp.msg || '执行失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return { ok: true, msg: '', data: resp.data };
 }
 
@@ -368,7 +368,7 @@ export async function saveMeituanTokenAction(_prev: string, formData: FormData):
   if (!resp.ok) {
     return `error:${resp.msg || '保存失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:美团凭证已保存';
 }
 
@@ -378,7 +378,7 @@ export async function deleteMeituanAccountAction(_prev: string, formData: FormDa
   if (!resp.ok) {
     return `error:${resp.msg || '删除失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:已删除';
 }
 
@@ -387,7 +387,7 @@ export async function claimMeituanAction(): Promise<{ ok: boolean; msg: string; 
   if (!resp.ok) {
     return { ok: false, msg: resp.msg || '领券失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return { ok: true, msg: '', data: resp.data };
 }
 
@@ -407,7 +407,7 @@ export async function syncOrdersAction(accountId?: number): Promise<{ ok: boolea
   if (!resp.ok || !resp.data) {
     return { ok: false, msg: resp.msg || '同步失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   revalidatePath('/dashboard/history');
   const failed = resp.data.errors.length;
   return {
@@ -447,7 +447,7 @@ export async function updateOrderAction(
   if (!resp.ok || !resp.data) {
     return { ok: false, msg: resp.msg || '修改失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   revalidatePath('/dashboard/history');
   return { ok: true, msg: '' };
 }
@@ -465,7 +465,7 @@ export async function createOrderAction(_prev: string, formData: FormData): Prom
   if (!resp.ok) {
     return `error:${resp.msg || '录入失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:订单已录入';
 }
 
@@ -475,7 +475,7 @@ export async function deleteOrderAction(_prev: string, formData: FormData): Prom
   if (!resp.ok) {
     return `error:${resp.msg || '删除失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:已删除';
 }
 
@@ -491,7 +491,7 @@ export async function submitPlatformIdAction(_prev: string, formData: FormData):
   if (!resp.ok) {
     return `error:${resp.msg || '提交失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:外卖单号已提交审核';
 }
 
@@ -500,7 +500,7 @@ export async function orderAction(
   action: 'delay-voucher' | 'use-free-card',
 ): Promise<{ ok: boolean; msg: string }> {
   const resp = await panelSend('POST', `/xiaocan/orders/${orderId}/${action}`, {});
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return resp.ok ? { ok: true, msg: '' } : { ok: false, msg: resp.msg || '执行失败' };
 }
 
@@ -542,14 +542,14 @@ export async function createWatchAction(_prev: string, formData: FormData): Prom
   if (!resp.ok) {
     return `error:${resp.msg || '创建失败'}`;
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return 'ok:监控已创建';
 }
 
 export async function deleteWatchAction(_prev: string, formData: FormData): Promise<string> {
   const id = Number(formData.get('watch_id') ?? 0);
   const resp = await panelSend('DELETE', `/xiaocan/watch/${id}`);
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return resp.ok ? 'ok:已删除' : `error:${resp.msg || '删除失败'}`;
 }
 
@@ -558,13 +558,13 @@ export async function setWatchStatusAction(
   status: 'active' | 'paused',
 ): Promise<{ ok: boolean; msg: string }> {
   const resp = await panelSend('POST', `/xiaocan/watch/${watchId}/status`, { status });
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return resp.ok ? { ok: true, msg: '' } : { ok: false, msg: resp.msg || '操作失败' };
 }
 
 export async function runWatchAction(watchId: number): Promise<{ ok: boolean; msg: string }> {
   const resp = await panelSend<{ new: unknown[]; scanned: number }>('POST', `/xiaocan/watch/${watchId}/run`, {});
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   if (!resp.ok || !resp.data) {
     return { ok: false, msg: resp.msg || '执行失败' };
   }
@@ -587,7 +587,7 @@ export async function updateWatchAction(
   if (!resp.ok) {
     return { ok: false, msg: resp.msg || '修改失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return { ok: true, msg: '' };
 }
 
@@ -613,7 +613,7 @@ export async function resetWatchSeenAction(
   if (!resp.ok) {
     return { ok: false, msg: resp.msg || '重置失败' };
   }
-  revalidatePath('/dashboard/assistant');
+  revalidatePath('/dashboard/xiaocan');
   return { ok: true, msg: `已清空 ${resp.data?.cleared ?? 0} 条去重记录，同样的条目会重新提醒` };
 }
 

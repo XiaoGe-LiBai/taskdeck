@@ -2,6 +2,7 @@ import type { PanelAccount } from '@/types/Panel';
 import Link from 'next/link';
 import { Fragment } from 'react';
 import { Input } from '@/components/ui/input';
+import { AccountNotifySettings } from '@/features/panel/AccountNotifySettings';
 import {
   deleteAccountAction,
   refreshOwnAccountLevelAction,
@@ -22,10 +23,14 @@ import { XiaocanAccountConsole } from '@/features/panel/XiaocanAccountConsole';
  * 后端按 user_id 校验归属；管理员那套 /admin/accounts 表格仅管理员可见。
  * 任务开关清单直接取后端返回的 features 键（与 coupon_types 预置项一致），避免前后端两份硬编码。
  */
-export const OwnAccounts = (props: { accounts: PanelAccount[] }) => {
+export const OwnAccounts = (props: {
+  accounts: PanelAccount[];
+  /** 管理员视图可覆盖标题；默认仍按「我的账号」呈现。 */
+  title?: string;
+}) => {
   const bindEntry = (
     <Link
-      href="/dashboard/xiaocan"
+      href="/dashboard/xiaocan?tab=bind"
       className="
         rounded-md border bg-card px-3 py-2 text-sm font-medium transition-all
         duration-150
@@ -40,7 +45,7 @@ export const OwnAccounts = (props: { accounts: PanelAccount[] }) => {
   if (!props.accounts.length) {
     return (
       <Card
-        title="我的小蚕账号"
+        title={props.title ?? '我的小蚕账号'}
         description="微信扫码登录绑定后，在这里管理任务开关与大牌券报名"
         actions={bindEntry}
       >
@@ -51,7 +56,7 @@ export const OwnAccounts = (props: { accounts: PanelAccount[] }) => {
 
   return (
     <Card
-      title={`我的小蚕账号（${props.accounts.length}）`}
+      title={props.title ? `${props.title}（${props.accounts.length}）` : `我的小蚕账号（${props.accounts.length}）`}
       description="任务开关、大牌券报名、删除账号都在这里；到期时间由管理员统一维护"
       actions={bindEntry}
     >
@@ -116,6 +121,10 @@ export const OwnAccounts = (props: { accounts: PanelAccount[] }) => {
                 </Td>
                 <Td>
                   <div className="flex flex-wrap items-start gap-2">
+                    <Collapsible label="推送设置">
+                      <AccountNotifySettings account={row} />
+                    </Collapsible>
+
                     <Collapsible label="大牌券报名">
                       <StateForm
                         action={signupAccountAction}

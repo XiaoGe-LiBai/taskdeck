@@ -11,6 +11,7 @@ import {
   toggleAccountFeatureAction,
   toggleAccountStatusAction,
 } from '@/features/panel/actions';
+import { AccountNotifySettings } from '@/features/panel/AccountNotifySettings';
 import { ActionForm, Collapsible, FeedbackButton } from '@/features/panel/Client';
 import { CopyCredentialButton } from '@/features/panel/CopyCredentialButton';
 import { ExpireEditor, StateForm } from '@/features/panel/ExpireEditor';
@@ -301,6 +302,10 @@ export default async function AccountsPage(props: {
                                   </ActionForm>
                                 ))}
                               </div>
+                            </Collapsible>
+
+                            <Collapsible label="推送设置">
+                              <AccountNotifySettings account={row} />
                             </Collapsible>
 
                             <Collapsible label="大牌券报名">
