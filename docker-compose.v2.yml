@@ -1,0 +1,81 @@
+name: taskdeck-v2
+
+services:
+  taskdeck-v2:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: taskdeck-v2
+    restart: unless-stopped
+    ports:
+      # Bound to localhost by default for reverse-proxying via host Nginx (see deploy/nginx-sse.conf).
+      # If exposing directly without a reverse proxy (e.g. "13002:8100"), also set:
+      #   TASKDECK_TRUST_PROXY_HEADERS=false
+      #   FORWARDED_ALLOW_IPS=127.0.0.1
+      - "127.0.0.1:13002:8100"
+    volumes:
+      # Named volume defaults to appuser (10001:10001) ownership automatically.
+      - taskdeck_v2_data:/app/data
+      # Optional host bind-mount alternative (initialize ownership first; see backend/BACKUP.md):
+      #   mkdir -p ./data && chown -R 10001:10001 ./data
+      # - ./data:/app/data
+    environment:
+      TZ: Asia/Shanghai
+      TASKDECK_APP_ENV: ${TASKDECK_APP_ENV:-production}
+      TASKDECK_DATA_DIR: /app/data
+      TASKDECK_DATABASE_URL: sqlite:////app/data/taskdeck.db
+      TASKDECK_FRONTEND_DIST_DIR: /app/frontend/dist
+
+      # Leave blank to auto-generate and persist /app/data/.runtime_secret (0600).
+      # Back up .runtime_secret together with taskdeck.db (see backend/BACKUP.md).
+      TASKDECK_SECRET_KEY: ${TASKDECK_SECRET_KEY:-}
+
+      # Initial admin bootstrap (only runs when no admin user exists yet).
+      TASKDECK_ADMIN_EMAIL: ${TASKDECK_ADMIN_EMAIL:-admin@taskdeck.local}
+      # Set a strong password (>=10 chars) for first boot, or create later via:
+      #   docker compose -f docker-compose.v2.yml exec taskdeck-v2 python -m app.create_admin --email admin@taskdeck.local --password <strong-password>
+      TASKDECK_ADMIN_PASSWORD: ${TASKDECK_ADMIN_PASSWORD:-}
+
+      # Set to true when serving over HTTPS behind Nginx.
+      TASKDECK_COOKIE_SECURE: ${TASKDECK_COOKIE_SECURE:-false}
+
+      # Safe when bound to 127.0.0.1:13002:8100 behind local Nginx.
+      # If exposing directly as 13002:8100, set TASKDECK_TRUST_PROXY_HEADERS=false and FORWARDED_ALLOW_IPS=127.0.0.1.
+      TASKDECK_TRUST_PROXY_HEADERS: ${TASKDECK_TRUST_PROXY_HEADERS:-true}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+
+      TASKDECK_ENABLE_SCHEDULER: ${TASKDECK_ENABLE_SCHEDULER:-true}
+      TASKDECK_SEED_DEMO_DATA: ${TASKDECK_SEED_DEMO_DATA:-false}
+
+      # Optional initial QingLong / YYB endpoint seed variables (leave unset to keep STANDBY and configure in /admin/endpoints):
+      # TASKDECK_QL_NAME: 默认青龙实例
+      # TASKDECK_QL_URL: ""
+      # TASKDECK_QL_CLIENT_ID: ""
+      # TASKDECK_QL_CLIENT_SECRET: ""
+      # TASKDECK_QL_USERNAME: ""
+      # TASKDECK_QL_PASSWORD: ""
+      # TASKDECK_YYB_NAME: 默认应用宝实例
+      # TASKDECK_YYB_URL: ""
+      # TASKDECK_YYB_INTEGRATION_TOKEN: ""
+      # TASKDECK_YYB_USERNAME: ""
+      # TASKDECK_YYB_PASSWORD: ""
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8100/api/health', timeout=3); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  taskdeck_v2_data:

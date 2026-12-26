@@ -1,0 +1,465 @@
+"""Admin console Pydantic v2 schemas (users, access, cards, products, activities, settings, endpoints, audit)."""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.common import NormalizedEmail
+from app.schemas.payments import OrderOut
+
+ENDPOINT_SECRET_FIELDS: frozenset[str] = frozenset(
+    {"client_id", "client_secret", "username", "password", "integration_token"}
+)
+EndpointSecretField = Literal[
+    "client_id", "client_secret", "username", "password", "integration_token"
+]
+
+
+# ---------------------------------------------------------------------------
+# Users
+# ---------------------------------------------------------------------------
+
+
+class AdminUserItem(BaseModel):
+    id: int
+    email: str
+    nickname: str
+    role: Literal["user", "admin"]
+    status: Literal["normal", "banned"]
+    points_balance: int
+    points_spent: int
+    vip_level: int
+    vip_expire: str | None = None
+    slot_total: int
+    slot_used: int
+    slot_effective: int
+    over_limit: bool
+    invite_code: str | None = None
+    remark: str
+    last_login_ip: str | None = None
+    last_login_at: str | None = None
+    created_at: str
+
+
+class AdminUserListResponse(BaseModel):
+    items: list[AdminUserItem]
+    total: int
+    page: int
+    size: int
+
+
+class AdminUserUpdateRequest(BaseModel):
+    nickname: str | None = Field(default=None, max_length=120)
+    status: Literal["normal", "banned"] | None = None
+    role: Literal["user", "admin"] | None = None
+    vip_level: int | None = Field(default=None, ge=0, le=2)
+    vip_expire: str | None = None
+    slot_total: int | None = Field(default=None, ge=0, le=1000)
+    remark: str | None = Field(default=None, max_length=500)
+
+
+class AdminResetPasswordResponse(BaseModel):
+    ok: bool = True
+    user_id: int
+    temporary_password: str
+    message: str
+
+
+class AdminAdjustPointsRequest(BaseModel):
+    delta: int
+    note: str = Field(..., min_length=1, max_length=255)
+
+    @field_validator("delta")
+    @classmethod
+    def validate_nonzero_delta(cls, v: int) -> int:
+        if v == 0:
+            raise ValueError("调整积分不能为 0")
+        return v
+
+
+class AdminAdjustPointsResponse(BaseModel):
+    ok: bool = True
+    user_id: int
+    delta: int
+    balance_after: int
+    transaction_id: int
+
+
+# ---------------------------------------------------------------------------
+# Access (Invites & Email Whitelist)
+# ---------------------------------------------------------------------------
+
+
+class InviteCodeCreateRequest(BaseModel):
+    code: str | None = Field(default=None, max_length=64)
+    kind: Literal["single", "limited", "permanent"] = "single"
+    max_uses: int = Field(default=1, ge=0, le=100000)
+    expires_at: str | None = None
+    note: str = Field(default="", max_length=255)
+
+
+class InviteCodeItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    kind: Literal["single", "limited", "permanent"]
+    max_uses: int
+    used_count: int
+    expires_at: str | None = None
+    status: Literal["active", "disabled", "exhausted"]
+    note: str
+    created_by: int | None = None
+    created_at: str
+
+
+class InviteCodeListResponse(BaseModel):
+    items: list[InviteCodeItem]
+    total: int
+
+
+class WhitelistCreateRequest(BaseModel):
+    email: NormalizedEmail
+    note: str = Field(default="", max_length=255)
+
+
+class WhitelistItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    used: bool
+    note: str
+    used_at: str | None = None
+    created_by: int | None = None
+    created_at: str
+
+
+class WhitelistListResponse(BaseModel):
+    items: list[WhitelistItem]
+    total: int
+
+
+# ---------------------------------------------------------------------------
+# Cards
+# ---------------------------------------------------------------------------
+
+
+class CardBatchCreateRequest(BaseModel):
+    count: int = Field(..., ge=1, le=500)
+    points_value: int = Field(..., ge=1, le=10000000)
+    channel_tag: str = Field(default="", max_length=64)
+    prefix: str = Field(default="TD", max_length=12)
+
+
+class CardItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code_mask: str
+    points_value: int
+    channel_tag: str
+    batch_id: str
+    status: Literal["unused", "used", "void"]
+    user_id: int | None = None
+    used_at: str | None = None
+    created_by: int | None = None
+    created_at: str
+
+
+class CardBatchCreateResponse(BaseModel):
+    ok: bool = True
+    batch_id: str
+    count: int
+    points_value: int
+    channel_tag: str
+    codes: list[str]
+    items: list[CardItem]
+
+
+class CardListResponse(BaseModel):
+    items: list[CardItem]
+    total: int
+    page: int
+    size: int
+
+
+# ---------------------------------------------------------------------------
+# Products & Orders
+# ---------------------------------------------------------------------------
+
+
+class AdminProductCreateRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    product_type: Literal["vip", "slot", "membership", "pack"]
+    grant_value: int = Field(..., ge=1)
+    points_price: int = Field(..., ge=0)
+    badge: str = Field(default="", max_length=32)
+    sort_order: int = 0
+    status: Literal["enabled", "disabled"] = "enabled"
+
+
+class AdminProductUpdateRequest(BaseModel):
+    code: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    product_type: Literal["vip", "slot", "membership", "pack"] | None = None
+    grant_value: int | None = Field(default=None, ge=1)
+    points_price: int | None = Field(default=None, ge=0)
+    badge: str | None = Field(default=None, max_length=32)
+    sort_order: int | None = None
+    status: Literal["enabled", "disabled"] | None = None
+
+
+class AdminProductItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    description: str
+    product_type: Literal["vip", "slot", "membership", "pack"]
+    grant_value: int
+    points_price: int
+    badge: str
+    sort_order: int
+    status: Literal["enabled", "disabled"]
+    created_at: str
+
+
+class AdminProductListResponse(BaseModel):
+    items: list[AdminProductItem]
+    total: int
+
+
+class AdminOrderListResponse(BaseModel):
+    items: list[OrderOut]
+    total: int
+    page: int
+    size: int
+
+
+# ---------------------------------------------------------------------------
+# Activities
+# ---------------------------------------------------------------------------
+
+
+class AdminActivityCreateRequest(BaseModel):
+    project_key: str = Field(..., min_length=1, max_length=128)
+    channel: Literal["yyb", "qinglong", "custom", "xiaocan"] = "qinglong"
+    category: str = Field(default="daily", min_length=1, max_length=32)
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    bind_type: Literal["yyb_qr", "env", "direct"] = "direct"
+    env_name: str = Field(default="", max_length=128)
+    endpoint_id: int | None = None
+    ql_endpoint_id: int | None = None
+    points_cost: int = Field(default=0, ge=0)
+    priority_cost: int = Field(default=0, ge=0)
+    reward_hint: str = Field(default="", max_length=64)
+    schedule_hint: str = Field(default="DAILY", max_length=64)
+    min_vip_level: int = Field(default=0, ge=0, le=2)
+    deadline_at: str | None = None
+    status: Literal["enabled", "disabled"] = "enabled"
+    featured: bool = False
+    sort_order: int = 0
+
+
+class AdminActivityUpdateRequest(BaseModel):
+    project_key: str | None = Field(default=None, min_length=1, max_length=128)
+    channel: Literal["yyb", "qinglong", "custom", "xiaocan"] | None = None
+    category: str | None = Field(default=None, min_length=1, max_length=32)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    bind_type: Literal["yyb_qr", "env", "direct"] | None = None
+    env_name: str | None = Field(default=None, max_length=128)
+    endpoint_id: int | None = None
+    ql_endpoint_id: int | None = None
+    points_cost: int | None = Field(default=None, ge=0)
+    priority_cost: int | None = Field(default=None, ge=0)
+    reward_hint: str | None = Field(default=None, max_length=64)
+    schedule_hint: str | None = Field(default=None, max_length=64)
+    min_vip_level: int | None = Field(default=None, ge=0, le=2)
+    deadline_at: str | None = None
+    status: Literal["enabled", "disabled"] | None = None
+    featured: bool | None = None
+    sort_order: int | None = None
+
+
+class AdminActivityItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_key: str
+    channel: str
+    category: str
+    name: str
+    description: str
+    bind_type: Literal["yyb_qr", "env", "direct"]
+    env_name: str
+    endpoint_id: int | None = None
+    ql_endpoint_id: int | None = None
+    points_cost: int
+    priority_cost: int
+    reward_hint: str
+    schedule_hint: str
+    min_vip_level: int
+    deadline_at: str | None = None
+    status: str
+    featured: bool
+    sort_order: int
+    enrolled_count: int
+    created_at: str
+
+
+class AdminActivityListResponse(BaseModel):
+    items: list[AdminActivityItem]
+    total: int
+
+
+# ---------------------------------------------------------------------------
+# System Settings
+# ---------------------------------------------------------------------------
+
+
+class SystemSettingItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    value: str
+    description: str
+    updated_at: str
+
+
+class SystemSettingsResponse(BaseModel):
+    items: list[SystemSettingItem]
+    economy: dict[str, Any]
+
+
+class SystemSettingsUpdateRequest(BaseModel):
+    settings: dict[str, str | int | float | list[int]]
+
+    @field_validator("settings", mode="before")
+    @classmethod
+    def reject_bool_values(cls, raw: Any) -> Any:
+        if not isinstance(raw, dict):
+            return raw
+        for k, v in raw.items():
+            if isinstance(v, bool):
+                raise ValueError(f"{k} 不允许传入布尔值")
+            if isinstance(v, list) and any(isinstance(item, bool) for item in v):
+                raise ValueError(f"{k} 数组中不允许包含布尔值")
+        return raw
+
+
+# ---------------------------------------------------------------------------
+# Service Endpoints (masked only — never expose plaintext or *_enc)
+# ---------------------------------------------------------------------------
+
+
+class EndpointCreate(BaseModel):
+    kind: Literal["qinglong", "yyb"]
+    name: str = Field(..., min_length=1, max_length=120)
+    base_url: str = Field(..., min_length=1, max_length=512)
+    enabled: bool = True
+    client_id: str | None = None
+    client_secret: str | None = None
+    username: str | None = None
+    password: str | None = None
+    integration_token: str | None = None
+
+
+class EndpointUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    base_url: str | None = Field(default=None, min_length=1, max_length=512)
+    enabled: bool | None = None
+    client_id: str | None = None
+    client_secret: str | None = None
+    username: str | None = None
+    password: str | None = None
+    integration_token: str | None = None
+    clear_fields: list[str] = Field(default_factory=list)
+
+    @field_validator("clear_fields")
+    @classmethod
+    def validate_clear_fields(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw in values:
+            item = raw.strip()
+            if item.endswith("_enc"):
+                item = item[:-4]
+            if item not in ENDPOINT_SECRET_FIELDS:
+                raise ValueError(f"不支持清理字段: {raw}")
+            if item not in seen:
+                seen.add(item)
+                normalized.append(item)
+        return normalized
+
+
+class EndpointOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: Literal["qinglong", "yyb"]
+    name: str
+    base_url: str
+    lan_warning: bool
+    enabled: bool
+    status: Literal["active", "degraded", "standby", "disabled"]
+    has_client_id: bool
+    client_id_mask: str
+    has_client_secret: bool
+    client_secret_mask: str
+    has_username: bool
+    username_mask: str
+    has_password: bool
+    password_mask: str
+    has_integration_token: bool
+    integration_token_mask: str
+    last_check: str | None = None
+    last_message: str
+    created_at: str
+    updated_at: str
+
+
+class EndpointListResponse(BaseModel):
+    items: list[EndpointOut]
+    total: int
+
+
+class EndpointCheckResponse(BaseModel):
+    ok: bool
+    endpoint: EndpointOut
+    latency_ms: int | None = None
+    message: str
+
+
+# ---------------------------------------------------------------------------
+# Audit Logs
+# ---------------------------------------------------------------------------
+
+
+class AuditLogItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    operator_id: int | None = None
+    operator_label: str
+    action: str
+    target_type: str
+    target_id: str
+    before_summary: str
+    after_summary: str
+    request_id: str
+    created_at: str
+
+
+class AuditLogListResponse(BaseModel):
+    items: list[AuditLogItem]
+    total: int
+    page: int
+    size: int
