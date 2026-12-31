@@ -1,7 +1,7 @@
 import type { ErrorResponse } from '@/lib/api/types.gen'
 import { client } from '@/lib/api/client.gen'
 import { authRefresh } from '@/lib/api/sdk.gen'
-import { getStoredToken, setStoredToken } from '@/lib/auth'
+import { broadcastAuthEvent, getStoredToken, setStoredToken } from '@/lib/auth'
 
 export type ApiErrorPayload = ErrorResponse
 
@@ -42,6 +42,11 @@ const REFRESH_EXCLUDED_PATHS = new Set([
 const requestBackups = new WeakMap<Request, Request>()
 let refreshPromise: Promise<string | null | false> | null = null
 let configured = false
+let unauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler
+}
 
 async function runSingleFlightRefresh(): Promise<string | null | false> {
   if (!refreshPromise) {
@@ -50,6 +55,7 @@ async function runSingleFlightRefresh(): Promise<string | null | false> {
         const res = await authRefresh({ credentials: 'include' })
         if (!res.error && res.data?.access_token) {
           setStoredToken(res.data.access_token)
+          broadcastAuthEvent('refresh')
           return res.data.access_token
         }
         setStoredToken(null)
@@ -105,6 +111,7 @@ export function initApiClient(): void {
 
     const refreshed = await runSingleFlightRefresh()
     if (refreshed === false) {
+      unauthorizedHandler?.()
       return response
     }
 

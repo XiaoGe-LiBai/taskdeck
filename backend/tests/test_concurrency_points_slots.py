@@ -89,7 +89,7 @@ def test_concurrent_checkin_single_winner_and_idempotency(client: TestClient) ->
         txs = db.scalars(
             select(PointsTransaction).where(
                 PointsTransaction.user_id == uid,
-                PointsTransaction.idempotency_key == f"checkin:{uid}:{today_val}",
+                PointsTransaction.idempotency_key == f"checkin:{uid}:{today_val}:daily",
             )
         ).all()
         assert len(txs) == 1
@@ -113,14 +113,14 @@ def test_gamble_checkin_non_negative_and_unmultiplied_by_vip2(
     )
     assert patch.status_code == 200
 
-    # Force secrets.choice to pick 200 (max) and verify VIP2 1.5x does NOT multiply it
+    # Force secrets.choice to pick max (70) and verify VIP2 1.6x does NOT multiply it
     monkeypatch.setattr("app.api.checkin.secrets.choice", lambda pool: pool[-1])
     res = client.post("/api/points/check-in", headers=user_hdrs, json={"kind": "gamble"})
     assert res.status_code == 200
     body = res.json()
     assert body["kind"] == "gamble"
-    assert body["reward"] == 200
-    assert body["balance"] == 200
+    assert body["reward"] == 70
+    assert body["balance"] == 70
 
 
 def test_vip_daily_checkin_math_floor_on_base_plus_streak_only(client: TestClient) -> None:
@@ -166,9 +166,9 @@ def test_vip_daily_checkin_math_floor_on_base_plus_streak_only(client: TestClien
 
     res = client.post("/api/points/check-in", headers=u1_hdrs, json={"kind": "daily"})
     assert res.status_code == 200
-    # floor((101 + 20) * 1.25) = floor(151.25) = 151
+    # floor((101 + 20) * 1.3) = floor(157.3) = 157
     assert res.json()["streak_days"] == 3
-    assert res.json()["reward"] == 151
+    assert res.json()["reward"] == 157
 
 
 def test_lucky_flip_cooldown_race_daily_limit_and_daily_cap(
@@ -324,12 +324,12 @@ def test_concurrent_points_deduction_ledger_and_admin_adjust(client: TestClient)
     assert over_neg.status_code == 400
     assert over_neg.json()["code"] == "INSUFFICIENT_POINTS"
 
-    # Find slot-1 (990 pts)
+    # Find slot-1 (590 pts)
     products = client.get("/api/points/summary", headers=user_hdrs).json()["products"]
     slot_prod = next(p for p in products if p["code"] == "slot-1")
-    assert slot_prod["pay_price"] == 990
+    assert slot_prod["pay_price"] == 590
 
-    # Concurrent Barrier(8) purchase of 990-pt product with 1000 balance -> 1 win, 7 fail, balance == 10
+    # Concurrent Barrier(8) purchase of 590-pt product with 1000 balance -> 1 win, 7 fail, balance == 410
     race = _barrier_requests(
         client,
         "POST",
@@ -349,8 +349,8 @@ def test_concurrent_points_deduction_ledger_and_admin_adjust(client: TestClient)
     tx_list = client.get("/api/points/transactions", headers=user_hdrs).json()["items"]
     assert len(tx_list) == 2  # seed + purchase
     purchase_tx = tx_list[0]
-    assert purchase_tx["amount"] == -990
-    assert purchase_tx["balance_after"] == 10
+    assert purchase_tx["amount"] == -590
+    assert purchase_tx["balance_after"] == 410
     assert purchase_tx["operator_id"] == uid
     assert "buyer@test.local" in purchase_tx["operator_label"]
 
@@ -375,7 +375,7 @@ def test_concurrent_points_deduction_ledger_and_admin_adjust(client: TestClient)
             assert tx_a.id == tx_b.id
         u_row = db.get(User, uid)
         assert u_row is not None
-        assert u_row.points_balance == 60
+        assert u_row.points_balance == 460
 
     # Admin adjust writes audit_logs + operator_id/operator_label + balance_after on ledger
     adj = client.post(
@@ -384,13 +384,13 @@ def test_concurrent_points_deduction_ledger_and_admin_adjust(client: TestClient)
         json={"delta": 40, "note": "manual bonus"},
     )
     assert adj.status_code == 200
-    assert adj.json()["balance_after"] == 100
+    assert adj.json()["balance_after"] == 500
 
     ledger_after = client.get("/api/points/transactions", headers=user_hdrs).json()["items"]
     adj_tx = ledger_after[0]
     assert adj_tx["tx_type"] == "admin_adjust"
     assert adj_tx["amount"] == 40
-    assert adj_tx["balance_after"] == 100
+    assert adj_tx["balance_after"] == 500
     assert adj_tx["operator_id"] == admin_body["user"]["id"]
     assert "admin@test.local" in adj_tx["operator_label"]
 
@@ -499,10 +499,10 @@ def test_concurrent_activity_enroll_vip_discount_refund_and_reenroll(
         headers=admin_hdrs,
         json={
             "project_key": "test:vip-discount",
-            "channel": "qinglong",
+            "channel": "yyb",
             "category": "snipe",
             "name": "VIP Discount Test Activity",
-            "bind_type": "direct",
+            "bind_type": "yyb_qr",
             "points_cost": 105,
             "priority_cost": 50,
             "deadline_at": future_dl,
@@ -749,10 +749,18 @@ async def test_24x_concurrent_user_routes_queuepool_stress(app) -> None:
             inv = (
                 await ac.post("/api/admin/invites", headers=admin_hdrs, json={"kind": "single"})
             ).json()["code"]
+            from tests.conftest import seed_email_otp
+
+            otp = seed_email_otp("pooluser@test.local")
             reg = (
                 await ac.post(
                     "/api/auth/register",
-                    json={"email": "pooluser@test.local", "password": "Password123!", "invite_code": inv},
+                    json={
+                        "email": "pooluser@test.local",
+                        "password": "Password123!",
+                        "verification_code": otp,
+                        "invite_code": inv,
+                    },
                 )
             ).json()
             user_hdrs = {"Authorization": f"Bearer {reg['access_token']}"}

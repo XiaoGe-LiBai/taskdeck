@@ -68,6 +68,7 @@ function AdminProductsContent() {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [productType, setProductType] = useState<ProductType>('vip')
+  const [targetVipLevel, setTargetVipLevel] = useState<string>('1')
   const [grantValue, setGrantValue] = useState('30')
   const [pointsPrice, setPointsPrice] = useState('1000')
   const [badge, setBadge] = useState('')
@@ -111,6 +112,7 @@ function AdminProductsContent() {
     setName('')
     setDescription('')
     setProductType('vip')
+    setTargetVipLevel('1')
     setGrantValue('30')
     setPointsPrice('1000')
     setBadge('')
@@ -125,6 +127,7 @@ function AdminProductsContent() {
     setName(item.name)
     setDescription(item.description)
     setProductType(item.product_type)
+    setTargetVipLevel(String(item.target_vip_level ?? 0))
     setGrantValue(String(item.grant_value))
     setPointsPrice(String(item.points_price))
     setBadge(item.badge)
@@ -160,6 +163,7 @@ function AdminProductsContent() {
               name: trimmedName,
               description: description.trim(),
               product_type: productType,
+              target_vip_level: productType === 'vip' ? Number(targetVipLevel) : 0,
               grant_value: grantNum,
               points_price: priceNum,
               badge: badge.trim(),
@@ -177,6 +181,7 @@ function AdminProductsContent() {
             name: trimmedName,
             description: description.trim(),
             product_type: productType,
+            target_vip_level: productType === 'vip' ? Number(targetVipLevel) : 0,
             grant_value: grantNum,
             points_price: priceNum,
             badge: badge.trim(),
@@ -190,6 +195,8 @@ function AdminProductsContent() {
       push(`商品 ${item.name} 已保存`, 'sage')
       setModalOpen(false)
       void qc.invalidateQueries({ queryKey: ['admin-products'] })
+      void qc.invalidateQueries({ queryKey: ['products'] })
+      void qc.invalidateQueries({ queryKey: ['points-summary'] })
     },
     onError: (err: unknown) => {
       push(extractApiError(err), 'rose')
@@ -202,6 +209,8 @@ function AdminProductsContent() {
     onSuccess: () => {
       push('商品已删除', 'sage')
       void qc.invalidateQueries({ queryKey: ['admin-products'] })
+      void qc.invalidateQueries({ queryKey: ['products'] })
+      void qc.invalidateQueries({ queryKey: ['points-summary'] })
     },
     onError: (err: unknown) => {
       push(extractApiError(err), 'rose')
@@ -414,8 +423,6 @@ function AdminProductsContent() {
                 >
                   <option value="">全部支付渠道</option>
                   <option value="points">points</option>
-                  <option value="epay">epay</option>
-                  <option value="alipay">alipay</option>
                   <option value="mock">mock</option>
                 </select>
               </div>
@@ -588,7 +595,9 @@ function AdminProductsContent() {
               >
                 <option value="vip">vip (会员等级)</option>
                 <option value="slot">slot (永久车位)</option>
-                <option value="membership">membership (账号续期)</option>
+                {editing && productType === 'membership' && (
+                  <option value="membership">membership (历史账号续期)</option>
+                )}
                 <option value="pack">pack (积分包)</option>
               </select>
             </div>
@@ -605,6 +614,23 @@ function AdminProductsContent() {
           <p className="-mt-1.5 text-[11px] text-ink-muted">
             类型语义：{GRANT_VALUE_HINT[productType]}
           </p>
+
+          {productType === 'vip' && (
+            <div>
+              <FieldLabel
+                label="目标会员等级 (target_vip_level)"
+                hint="与发放天数解耦，购买时直接授予对应等级"
+              />
+              <select
+                className={ADMIN_SELECT_CLASS}
+                value={targetVipLevel}
+                onChange={(e) => setTargetVipLevel(e.target.value)}
+              >
+                <option value="1">1 · PRO · 黄金会员</option>
+                <option value="2">2 · SUPREME · 至尊会员</option>
+              </select>
+            </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

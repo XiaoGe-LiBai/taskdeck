@@ -1,8 +1,10 @@
 """Unified error contract, AppError, RequestIDMiddleware, and FastAPI exception handlers."""
 from __future__ import annotations
 
+import json
 import logging
 import re
+import time
 import uuid
 from contextvars import ContextVar
 from typing import Any
@@ -16,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import get_settings
+from app.core.redact import redact_obj, redact_text
 from app.core.security import BASELINE_SECURITY_HEADERS
 
 logger = logging.getLogger(__name__)
@@ -76,9 +79,15 @@ class RequestIDMiddleware:
 
         scope.setdefault("state", {})["request_id"] = req_id
         token = _request_id_ctx.set(req_id)
+        t0 = time.perf_counter()
+        resp_status = 500
+        path = str(scope.get("path", ""))
+        method = str(scope.get("method", "GET"))
 
         async def send_wrapper(message: Message) -> None:
+            nonlocal resp_status
             if message["type"] == "http.response.start":
+                resp_status = int(message.get("status", 200))
                 headers = [
                     (k, v)
                     for k, v in message.get("headers", [])
@@ -91,6 +100,21 @@ class RequestIDMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         finally:
+            if scope["type"] == "http" and path.startswith("/api/") and path != "/api/health":
+                dur_ms = round((time.perf_counter() - t0) * 1000, 1)
+                logger.info(
+                    json.dumps(
+                        {
+                            "event": "http_request",
+                            "request_id": req_id,
+                            "method": method,
+                            "path": path,
+                            "status": resp_status,
+                            "duration_ms": dur_ms,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
             _request_id_ctx.reset(token)
 
 
@@ -117,8 +141,8 @@ def _error_json(
     merged_headers["X-Request-ID"] = request_id
     body = ErrorResponse(
         code=code,
-        message=message,
-        detail=detail,
+        message=redact_text(message),
+        detail=redact_obj(detail),
         request_id=request_id,
     ).model_dump()
     return JSONResponse(

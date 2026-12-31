@@ -12,8 +12,10 @@ server/config.local.json
 # ---------------------------------------------------------------- 运行时数据
 server/data/
 backend/data/
+backend/backups/
 .runtime_secret
 Linux测试.txt
+邮箱配置.txt
 frontend/dist/
 *.db
 *.db-shm

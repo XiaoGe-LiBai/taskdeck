@@ -13,6 +13,7 @@ from sqlalchemy.orm.util import identity_key
 from app.core.crypto import hash_card_code
 from app.core.db import utc_iso, utc_now
 from app.core.errors import AppError, get_request_id
+from app.core.redact import redact_obj, redact_text
 from app.models import (
     AuditLog,
     Card,
@@ -78,21 +79,24 @@ def get_setting_json(db: Session, key: str, default: Any) -> Any:
         return default
 
 
-def _normalize_int_list(raw: Any, fallback: list[int]) -> list[int]:
+def _normalize_int_list(raw: Any, fallback: list[int], allow_negative: bool = False) -> list[int]:
     if not isinstance(raw, list) or not raw:
         return list(fallback)
     out: list[int] = []
     for item in raw:
+        if isinstance(item, bool):
+            continue
         try:
-            out.append(max(0, int(item)))
+            val = int(item)
         except (ValueError, TypeError):
             continue
+        out.append(val if allow_negative else max(0, val))
     return out if out else list(fallback)
 
 
 def get_economy_settings(db: Session) -> dict[str, Any]:
     streak_default = [0, 0, 20, 30, 50, 80, 120]
-    surprise_default = [0, 0, 50, 100, 150, 200]
+    surprise_default = [-50, -35, 0, 35, 50, 70]
     return {
         "checkin_base_reward": max(0, get_setting_int(db, "checkin_base_reward", 100)),
         "checkin_streak_bonuses": _normalize_int_list(
@@ -102,6 +106,7 @@ def get_economy_settings(db: Session) -> dict[str, Any]:
         "checkin_surprise_pool": _normalize_int_list(
             get_setting_json(db, "checkin_surprise_pool", surprise_default),
             surprise_default,
+            allow_negative=True,
         ),
         "lucky_flip_daily_limit": max(0, get_setting_int(db, "lucky_flip_daily_limit", 3)),
         "lucky_flip_cooldown_seconds": max(
@@ -113,15 +118,18 @@ def get_economy_settings(db: Session) -> dict[str, Any]:
         "lucky_flip_daily_cap": max(0, get_setting_int(db, "lucky_flip_daily_cap", 300)),
         "vip1_days": max(1, get_setting_int(db, "vip1_days", 30)),
         "vip1_price": max(0, get_setting_int(db, "vip1_price", 1990)),
-        "vip1_signin_mult": max(1.0, get_setting_float(db, "vip1_signin_mult", 1.25)),
+        "vip1_signin_mult": max(1.0, get_setting_float(db, "vip1_signin_mult", 1.3)),
         "vip1_pay_bps": max(100, min(10000, get_setting_int(db, "vip1_pay_bps", 9500))),
         "vip1_slots": max(0, get_setting_int(db, "vip1_slots", 3)),
         "vip2_days": max(1, get_setting_int(db, "vip2_days", 365)),
         "vip2_price": max(0, get_setting_int(db, "vip2_price", 14900)),
-        "vip2_signin_mult": max(1.0, get_setting_float(db, "vip2_signin_mult", 1.5)),
+        "vip2_signin_mult": max(1.0, get_setting_float(db, "vip2_signin_mult", 1.6)),
         "vip2_pay_bps": max(100, min(10000, get_setting_int(db, "vip2_pay_bps", 9000))),
         "vip2_slots": max(0, get_setting_int(db, "vip2_slots", 10)),
-        "slot_price": max(0, get_setting_int(db, "slot_price", 990)),
+        "vip1_flip_daily_limit": max(0, get_setting_int(db, "vip1_flip_daily_limit", 4)),
+        "vip2_flip_daily_limit": max(0, get_setting_int(db, "vip2_flip_daily_limit", 5)),
+        "slot_price": max(0, get_setting_int(db, "slot_price", 590)),
+        "default_user_slots": max(0, get_setting_int(db, "default_user_slots", 2)),
     }
 
 
@@ -520,8 +528,8 @@ def write_audit_log(
         action=action,
         target_type=target_type,
         target_id=str(target_id),
-        before_summary=_serialize_audit_summary(before_obj),
-        after_summary=_serialize_audit_summary(after_obj),
+        before_summary=_serialize_audit_summary(redact_obj(before_obj)),
+        after_summary=_serialize_audit_summary(redact_obj(after_obj)),
         request_id=req_id,
         created_at=utc_iso(),
     )
@@ -544,7 +552,7 @@ def record_job_log(
         job_key=job_key,
         level=level,
         channel=channel,
-        message=message,
+        message=redact_text(message),
         created_at=utc_iso(),
     )
     db.add(row)

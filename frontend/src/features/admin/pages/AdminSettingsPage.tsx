@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Settings } from 'lucide-react'
-import { adminGetSettings, adminUpdateSettings } from '@/lib/api/sdk.gen'
+import {
+  adminCreateAnnouncement,
+  adminGetSettings,
+  adminListAnnouncements,
+  adminUpdateAnnouncement,
+  adminUpdateSettings,
+} from '@/lib/api/sdk.gen'
 import { useToast } from '@/components/Toast'
 import { Card, CardHeaderMeta } from '@/components/ui/Card'
 import { Input } from '@/components/ui/input'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { extractApiError, unwrapOrThrow } from '@/lib/apiClient'
 import { formatPoints } from '@/lib/utils'
 import { AdminHeaderActions, AdminLayout } from '@/features/admin/components/AdminLayout'
@@ -17,7 +24,14 @@ import {
   FieldLabel,
 } from '@/features/admin/components/AdminPrimitives'
 
-type SettingKind = 'string' | 'int' | 'pos_int' | 'bps' | 'mult' | 'int_array'
+type SettingKind =
+  | 'string'
+  | 'int'
+  | 'pos_int'
+  | 'bps'
+  | 'mult'
+  | 'int_array'
+  | 'signed_int_array'
 
 interface SettingFieldDef {
   key: string
@@ -57,9 +71,15 @@ const SETTING_GROUPS: ReadonlyArray<{
       },
       {
         key: 'checkin_surprise_pool',
-        label: '惊喜签到奖励池 (分)',
-        kind: 'int_array',
-        hint: '英文逗号分隔非负整数，如 0, 0, 50, 100, 150, 200',
+        label: '惊喜签到奖励池 (分，允许负数与 0)',
+        kind: 'signed_int_array',
+        hint: '英文逗号分隔整数，如 -50, -35, 0, 35, 50, 70（扣分按余额兜底不为负）',
+      },
+      {
+        key: 'default_user_slots',
+        label: '新用户默认基础车位',
+        kind: 'int',
+        hint: '>= 0 整数，默认 2',
       },
     ],
   },
@@ -67,12 +87,14 @@ const SETTING_GROUPS: ReadonlyArray<{
     eyebrow: 'LUCKY FLIP',
     title: '幸运翻牌规则',
     fields: [
-      { key: 'lucky_flip_daily_limit', label: '每日最大翻牌次数', kind: 'int', hint: '>= 0' },
+      { key: 'lucky_flip_daily_limit', label: '普通会员每日翻牌次数', kind: 'int', hint: '>= 0，默认 3' },
+      { key: 'vip1_flip_daily_limit', label: 'PRO (VIP1) 每日翻牌次数', kind: 'int', hint: '>= 0，默认 4' },
+      { key: 'vip2_flip_daily_limit', label: 'SUPREME (VIP2) 每日翻牌次数', kind: 'int', hint: '>= 0，默认 5' },
       {
         key: 'lucky_flip_cooldown_seconds',
         label: '冷却时间 (秒)',
         kind: 'int',
-        hint: '>= 0',
+        hint: '>= 0，默认 30',
       },
       {
         key: 'lucky_flip_max_single_reward',
@@ -84,30 +106,44 @@ const SETTING_GROUPS: ReadonlyArray<{
         key: 'lucky_flip_daily_cap',
         label: '每日总收益上限 (分)',
         kind: 'int',
-        hint: '>= 0',
+        hint: '>= 0，默认 300',
       },
     ],
   },
   {
     eyebrow: 'VIP & SLOTS',
-    title: 'VIP1 / VIP2 权益与车位定价',
+    title: 'VIP1 / VIP2 权益参数（价格与天数以「商品与订单」页为准）',
     fields: [
-      { key: 'vip1_price', label: 'VIP1 价格 (分)', kind: 'int', hint: '>= 0' },
-      { key: 'vip1_days', label: 'VIP1 天数', kind: 'pos_int', hint: '>= 1 整数' },
-      { key: 'vip1_slots', label: 'VIP1 赠送车位', kind: 'int', hint: '>= 0' },
-      { key: 'vip1_pay_bps', label: 'VIP1 扣费基点 (pay_bps)', kind: 'bps', hint: '100 ~ 10000' },
-      { key: 'vip1_signin_mult', label: 'VIP1 签到倍率', kind: 'mult', hint: '1.0 ~ 10.0' },
-      { key: 'vip2_price', label: 'VIP2 价格 (分)', kind: 'int', hint: '>= 0' },
-      { key: 'vip2_days', label: 'VIP2 天数', kind: 'pos_int', hint: '>= 1 整数' },
-      { key: 'vip2_slots', label: 'VIP2 赠送车位', kind: 'int', hint: '>= 0' },
-      { key: 'vip2_pay_bps', label: 'VIP2 扣费基点 (pay_bps)', kind: 'bps', hint: '100 ~ 10000' },
-      { key: 'vip2_signin_mult', label: 'VIP2 签到倍率', kind: 'mult', hint: '1.0 ~ 10.0' },
-      { key: 'slot_price', label: '单车位基准价格 (分)', kind: 'int', hint: '>= 0' },
+      { key: 'vip1_slots', label: 'VIP1 赠送车位', kind: 'int', hint: '>= 0，默认 3' },
+      { key: 'vip1_pay_bps', label: 'VIP1 报名折扣基点 (9500 = 95折实付95%)', kind: 'bps', hint: '100 ~ 10000' },
+      { key: 'vip1_signin_mult', label: 'VIP1 签到倍率', kind: 'mult', hint: '1.0 ~ 10.0，默认 1.3' },
+      { key: 'vip2_slots', label: 'VIP2 赠送车位', kind: 'int', hint: '>= 0，默认 10' },
+      { key: 'vip2_pay_bps', label: 'VIP2 报名折扣基点 (9000 = 9折实付90%)', kind: 'bps', hint: '100 ~ 10000' },
+      { key: 'vip2_signin_mult', label: 'VIP2 签到倍率', kind: 'mult', hint: '1.0 ~ 10.0，默认 1.6' },
     ],
   },
 ]
 
-const KNOWN_KEYS = new Set(SETTING_GROUPS.flatMap((g) => g.fields.map((f) => f.key)))
+const ADMISSION_KEYS = new Set([
+  'invite_code_required',
+  'email_domain_mode',
+  'email_domain_whitelist',
+  'email_domain_blacklist',
+])
+
+const MANAGED_BY_PRODUCTS_KEYS = new Set([
+  'vip1_price',
+  'vip1_days',
+  'vip2_price',
+  'vip2_days',
+  'slot_price',
+])
+
+const KNOWN_KEYS = new Set([
+  ...SETTING_GROUPS.flatMap((g) => g.fields.map((f) => f.key)),
+  ...ADMISSION_KEYS,
+  ...MANAGED_BY_PRODUCTS_KEYS,
+])
 
 function formatSettingForInput(key: string, rawValue: string): string {
   if (key === 'checkin_streak_bonuses' || key === 'checkin_surprise_pool') {
@@ -121,22 +157,25 @@ function formatSettingForInput(key: string, rawValue: string): string {
   return rawValue
 }
 
-function parseIntArrayInput(raw: string): number[] | string {
+function parseIntArrayInput(raw: string, allowNegative = false): number[] | string {
   const cleaned = raw.trim().replace(/^\[|\]$/g, '')
-  if (!cleaned) return '数组不能为空，至少包含一个非负整数'
+  if (!cleaned) return '数组不能为空，至少包含一个整数'
   const parts = cleaned
     .split(/[\s,，]+/)
     .map((s) => s.trim())
     .filter(Boolean)
   if (parts.length === 0) return '数组不能为空'
+  const pattern = allowNegative ? /^-?\d+$/ : /^\d+$/
   const result: number[] = []
   for (const part of parts) {
-    if (!/^\d+$/.test(part)) {
-      return `非法整数项 "${part}"，仅允许非负整数`
+    if (!pattern.test(part)) {
+      return allowNegative
+        ? `非法整数项 "${part}"，仅允许整数（可含负号）`
+        : `非法整数项 "${part}"，仅允许非负整数`
     }
     const num = Number(part)
-    if (!Number.isSafeInteger(num) || num < 0) {
-      return `数值 "${part}" 超出有效非负整数范围`
+    if (!Number.isSafeInteger(num) || (!allowNegative && num < 0)) {
+      return `数值 "${part}" 超出有效整数范围`
     }
     result.push(num)
   }
@@ -193,8 +232,8 @@ function AdminSettingsContent() {
           continue
         }
 
-        if (field.kind === 'int_array') {
-          const parsed = parseIntArrayInput(raw)
+        if (field.kind === 'int_array' || field.kind === 'signed_int_array') {
+          const parsed = parseIntArrayInput(raw, field.kind === 'signed_int_array')
           if (typeof parsed === 'string') {
             errors[field.key] = parsed
           } else {
@@ -235,6 +274,24 @@ function AdminSettingsContent() {
       }
     }
 
+    // Registration & admission settings
+    const inviteReqVal = (formValues.invite_code_required ?? 'false').trim().toLowerCase()
+    payload.invite_code_required = inviteReqVal === 'true' ? 'true' : 'false'
+
+    const domainModeVal = (formValues.email_domain_mode ?? 'all').trim().toLowerCase()
+    if (!['all', 'whitelist', 'blacklist'].includes(domainModeVal)) {
+      errors.email_domain_mode = '后缀策略必须为 all / whitelist / blacklist'
+    } else {
+      payload.email_domain_mode = domainModeVal
+    }
+    const wlVal = (formValues.email_domain_whitelist ?? '').trim()
+    const blVal = (formValues.email_domain_blacklist ?? '').trim()
+    if (domainModeVal === 'whitelist' && !wlVal) {
+      errors.email_domain_whitelist = '白名单模式下，允许的邮箱后缀不能为空'
+    }
+    payload.email_domain_whitelist = wlVal
+    payload.email_domain_blacklist = blVal
+
     for (const item of extraItems) {
       const raw = formValues[item.key]
       if (raw !== undefined) {
@@ -267,6 +324,7 @@ function AdminSettingsContent() {
     onSuccess: (res) => {
       push(`已保存 ${res.items.length} 项系统设置`, 'sage')
       void qc.invalidateQueries({ queryKey: ['admin-settings'] })
+      void qc.invalidateQueries({ queryKey: ['auth-public-config'] })
     },
     onError: (err: unknown) => {
       push(extractApiError(err), 'rose')
@@ -318,6 +376,112 @@ function AdminSettingsContent() {
             description="后端严格校验整数、数组与范围（禁止布尔值、惊喜池禁止负数、VIP 天数 >= 1、基点 100..10000、倍率 1.0..10.0）。"
           />
 
+          <Card>
+            <CardHeaderMeta
+              eyebrow="REGISTRATION & ADMISSION"
+              title="注册与准入策略"
+            />
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div>
+                <FieldLabel
+                  label="邀请码是否必填"
+                  hint="关闭时邀请码选填（填写仍会校验并核销）；开启时非白名单邮箱必须填写有效邀请码"
+                />
+                <SegmentedControl
+                  value={
+                    (formValues.invite_code_required ?? 'false').trim().toLowerCase() === 'true'
+                      ? 'true'
+                      : 'false'
+                  }
+                  onChange={(val) =>
+                    setFormValues((prev) => ({ ...prev, invite_code_required: val }))
+                  }
+                  options={[
+                    { value: 'false', label: '选填' },
+                    { value: 'true', label: '必填*' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <FieldLabel
+                  label="邮箱后缀策略 (email_domain_mode)"
+                  hint="支持热更新立即生效；all 模式下若填了黑名单同样会拦截"
+                />
+                <SegmentedControl
+                  value={
+                    (['all', 'whitelist', 'blacklist'].includes(
+                      (formValues.email_domain_mode ?? 'all').trim().toLowerCase(),
+                    )
+                      ? (formValues.email_domain_mode ?? 'all').trim().toLowerCase()
+                      : 'all') as 'all' | 'whitelist' | 'blacklist'
+                  }
+                  onChange={(val) => {
+                    setFormValues((prev) => ({ ...prev, email_domain_mode: val }))
+                    if (fieldErrors.email_domain_whitelist) {
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev }
+                        delete copy.email_domain_whitelist
+                        return copy
+                      })
+                    }
+                  }}
+                  options={[
+                    { value: 'all', label: '全部允许' },
+                    { value: 'whitelist', label: '仅白名单' },
+                    { value: 'blacklist', label: '黑名单拦截' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <FieldLabel
+                  label="邮箱后缀白名单 (email_domain_whitelist)"
+                  hint="逗号或换行分隔，如 qq.com, 163.com, gmail.com（精准域名或安全子域匹配）"
+                />
+                <textarea
+                  rows={3}
+                  value={formValues.email_domain_whitelist ?? ''}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    setFormValues((prev) => ({ ...prev, email_domain_whitelist: nextVal }))
+                    if (fieldErrors.email_domain_whitelist) {
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev }
+                        delete copy.email_domain_whitelist
+                        return copy
+                      })
+                    }
+                  }}
+                  placeholder="qq.com, 163.com, gmail.com"
+                  className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
+                />
+                {fieldErrors.email_domain_whitelist && (
+                  <p className="mt-1 text-xs text-rose">{fieldErrors.email_domain_whitelist}</p>
+                )}
+              </div>
+
+              <div>
+                <FieldLabel
+                  label="邮箱后缀黑名单 (email_domain_blacklist)"
+                  hint="逗号或换行分隔，如 tempmail.com, guerrillamail.com"
+                />
+                <textarea
+                  rows={3}
+                  value={formValues.email_domain_blacklist ?? ''}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    setFormValues((prev) => ({ ...prev, email_domain_blacklist: nextVal }))
+                  }}
+                  placeholder="tempmail.com, mailinator.com"
+                  className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
+                />
+              </div>
+            </div>
+          </Card>
+
           {SETTING_GROUPS.map((group) => (
             <Card key={group.eyebrow}>
               <CardHeaderMeta eyebrow={group.eyebrow} title={group.title} />
@@ -329,7 +493,11 @@ function AdminSettingsContent() {
                   return (
                     <div
                       key={field.key}
-                      className={field.kind === 'int_array' ? 'md:col-span-2' : undefined}
+                      className={
+                        field.kind === 'int_array' || field.kind === 'signed_int_array'
+                          ? 'md:col-span-2'
+                          : undefined
+                      }
                     >
                       <FieldLabel label={field.label} hint={field.hint} />
                       <Input
@@ -392,6 +560,8 @@ function AdminSettingsContent() {
             </Card>
           )}
 
+          <AdminAnnouncementManager />
+
           <div className="flex items-center justify-between gap-3">
             <MonoLabel className="text-ink-faint">
               共 {settingsQuery.data?.items.length ?? 0} 项配置
@@ -407,5 +577,103 @@ function AdminSettingsContent() {
         </div>
       )}
     </>
+  )
+}
+
+function AdminAnnouncementManager() {
+  const qc = useQueryClient()
+  const { push } = useToast()
+  const [title, setTitle] = useState('')
+  const [content, setContent] = useState('')
+  const [editingId, setEditingId] = useState<number | null>(null)
+
+  const annQuery = useQuery({
+    queryKey: ['admin-announcements'],
+    queryFn: async () => unwrapOrThrow(await adminListAnnouncements()),
+  })
+
+  useEffect(() => {
+    const first = annQuery.data?.[0]
+    if (first && editingId === null && !title && !content) {
+      setEditingId(first.id)
+      setTitle(first.title)
+      setContent(first.content)
+    }
+  }, [annQuery.data, editingId, title, content])
+
+  const saveAnnMutation = useMutation({
+    mutationFn: async () => {
+      if (editingId !== null) {
+        return unwrapOrThrow(
+          await adminUpdateAnnouncement({
+            path: { announcement_id: editingId },
+            body: { title: title.trim(), content: content.trim() },
+          }),
+        )
+      }
+      return unwrapOrThrow(
+        await adminCreateAnnouncement({
+          body: { title: title.trim(), content: content.trim() },
+        }),
+      )
+    },
+    onSuccess: () => {
+      push('公告已保存并生效', 'sage')
+      void qc.invalidateQueries({ queryKey: ['admin-announcements'] })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (err: unknown) => push(extractApiError(err), 'rose'),
+  })
+
+  return (
+    <Card>
+      <CardHeaderMeta
+        eyebrow="ANNOUNCEMENTS"
+        title="平台公告管理"
+        right={
+          <PillButton
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setEditingId(null)
+              setTitle('')
+              setContent('')
+            }}
+          >
+            新建公告
+          </PillButton>
+        }
+      />
+      <div className="mt-4 grid gap-3">
+        <div>
+          <FieldLabel label="公告标题" hint="面向普通用户展示，建议简洁友好，避免内部技术细节" />
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="例如：欢迎使用托管鸭控制台"
+          />
+        </div>
+        <div>
+          <FieldLabel label="公告正文" />
+          <textarea
+            rows={3}
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="填写面向用户的公告内容…"
+            className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 text-xs text-ink outline-none focus:border-ink/30"
+          />
+        </div>
+        <div className="flex justify-end">
+          <PillButton
+            size="sm"
+            disabled={!title.trim() || saveAnnMutation.isPending}
+            onClick={() => saveAnnMutation.mutate()}
+          >
+            <Save className="size-3.5" />
+            {saveAnnMutation.isPending ? '保存中…' : editingId !== null ? '更新当前公告' : '发布新公告'}
+          </PillButton>
+        </div>
+      </div>
+    </Card>
   )
 }

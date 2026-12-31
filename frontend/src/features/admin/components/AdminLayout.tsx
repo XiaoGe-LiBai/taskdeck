@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { UserProfile } from '@/lib/api/types.gen'
 import { useQuery } from '@tanstack/react-query'
@@ -6,20 +6,26 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import {
   Activity,
   CreditCard,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Link2,
   Package,
   Settings,
   ShieldAlert,
+  Sliders,
   Terminal,
   Users,
 } from 'lucide-react'
 import { authMe } from '@/lib/api/sdk.gen'
+import { BlurText } from '@/components/animations/BlurText'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/Card'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
+import { useAdminPrefs } from '@/features/admin/lib/adminPrefs'
 import { unwrapOrThrow } from '@/lib/apiClient'
+import { useAppearance, type DensityPreset, type RadiusPreset } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
 
 interface AdminNavItem {
@@ -83,6 +89,48 @@ export function AdminLayout({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null)
+  const [tuneOpen, setTuneOpen] = useState(false)
+  const { radius, density, setRadius, setDensity } = useAppearance()
+  const { maskSensitive, toggleMaskSensitive } = useAdminPrefs()
+  const navRef = useRef<HTMLElement | null>(null)
+  const itemRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
+  const [navPill, setNavPill] = useState<{
+    left: number
+    top: number
+    width: number
+    height: number
+    ready: boolean
+  }>({ left: 0, top: 0, width: 0, height: 0, ready: false })
+
+  const activeAdminKey =
+    ADMIN_NAV_ITEMS.find((item) =>
+      item.exact ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`),
+    )?.to ?? null
+
+  const measureNav = useCallback(() => {
+    if (!activeAdminKey) {
+      setNavPill((prev) => (prev.ready ? { ...prev, ready: false } : prev))
+      return
+    }
+    const el = itemRefs.current[activeAdminKey]
+    if (!el) return
+    setNavPill({
+      left: el.offsetLeft,
+      top: el.offsetTop,
+      width: el.offsetWidth,
+      height: el.offsetHeight,
+      ready: true,
+    })
+  }, [activeAdminKey])
+
+  useLayoutEffect(() => {
+    measureNav()
+    const nav = navRef.current
+    if (!nav || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => measureNav())
+    ro.observe(nav)
+    return () => ro.disconnect()
+  }, [measureNav])
 
   const meQuery = useQuery({
     queryKey: ['me'],
@@ -126,9 +174,102 @@ export function AdminLayout({
                   <MonoLabel>{eyebrow}</MonoLabel>
                   <span className="font-mono text-[10px] text-ink-faint">·</span>
                   <span className="font-mono text-[10px] text-ink-faint truncate">{me.email}</span>
+                  <button
+                    type="button"
+                    onClick={toggleMaskSensitive}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors cursor-pointer',
+                      maskSensitive
+                        ? 'border-violet/30 bg-violet-soft text-violet'
+                        : 'border-line bg-bg/70 text-ink-faint hover:text-ink',
+                    )}
+                    title="按需掩码敏感变量（YYB_SERVER / Token / UID）"
+                  >
+                    {maskSensitive ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                    {maskSensitive ? '脱敏中' : '脱敏'}
+                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setTuneOpen((v) => !v)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors cursor-pointer',
+                        tuneOpen
+                          ? 'border-pill/30 bg-pill text-white dark:text-[#141416]'
+                          : 'border-line bg-bg/70 text-ink-faint hover:text-ink',
+                      )}
+                      title="微调圆角与界面密度（CSS 变量）"
+                    >
+                      <Sliders className="size-3" />
+                      外观微调
+                    </button>
+                    {tuneOpen && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setTuneOpen(false)} />
+                        <div
+                          style={{ backgroundColor: 'var(--color-modal-surface)' }}
+                          className="motion-toast-enter absolute left-0 top-7 z-50 w-64 rounded-[20px] border border-line-strong p-3.5 shadow-[var(--shadow-soft-hover)]"
+                        >
+                          <div className="font-mono text-[10px] text-ink-faint uppercase">
+                            RADIUS · 圆角微调
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                ['compact', '紧凑'],
+                                ['normal', '标准'],
+                                ['round', '圆润'],
+                              ] as ReadonlyArray<[RadiusPreset, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => setRadius(val)}
+                                className={cn(
+                                  'rounded-full py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                                  radius === val
+                                    ? 'bg-pill text-white dark:text-[#141416]'
+                                    : 'bg-bg/70 text-ink-muted hover:text-ink',
+                                )}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="mt-3 font-mono text-[10px] text-ink-faint uppercase">
+                            DENSITY · 密度微调
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                ['compact', '紧凑'],
+                                ['normal', '标准'],
+                                ['spacious', '宽松'],
+                              ] as ReadonlyArray<[DensityPreset, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => setDensity(val)}
+                                className={cn(
+                                  'rounded-full py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                                  density === val
+                                    ? 'bg-pill text-white dark:text-[#141416]'
+                                    : 'bg-bg/70 text-ink-muted hover:text-ink',
+                                )}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
-                  {title}
+                <h1 className="mt-1.5 min-h-[28px] text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+                  <BlurText key={title} text={title} delay={20} stepDuration={0.28} blur={4} distance={8} />
                 </h1>
                 {description && <p className="mt-1 text-sm text-ink-muted">{description}</p>}
               </div>
@@ -141,22 +282,39 @@ export function AdminLayout({
             </div>
 
             <nav
+              ref={navRef}
               aria-label="运营后台导航"
-              className="-mx-1 mt-4 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+              className="relative -mx-1 mt-4 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
             >
+              {navPill.ready && (
+                <span
+                  aria-hidden="true"
+                  className="pill-primary pointer-events-none absolute left-0 top-0 rounded-full"
+                  style={{
+                    width: `${navPill.width}px`,
+                    height: `${navPill.height}px`,
+                    transform: `translate(${navPill.left}px, ${navPill.top}px)`,
+                    transition:
+                      'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                />
+              )}
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon
-                const active = item.exact
-                  ? pathname === item.to
-                  : pathname === item.to || pathname.startsWith(`${item.to}/`)
+                const active = item.to === activeAdminKey
                 return (
                   <Link
                     key={item.to}
                     to={item.to as string}
+                    ref={(node: HTMLAnchorElement | null) => {
+                      itemRefs.current[item.to] = node
+                    }}
                     className={cn(
-                      'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-all duration-200',
+                      'relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors duration-200',
                       active
-                        ? 'pill-primary'
+                        ? navPill.ready
+                          ? 'text-white dark:text-[#141416]'
+                          : 'pill-primary'
                         : 'border border-line bg-white/75 text-ink-muted hover:border-line-strong hover:bg-white hover:text-ink',
                     )}
                   >

@@ -12,7 +12,7 @@ const badgeVariants = cva(
         amber: 'bg-amber-soft text-amber border-amber/20',
         violet: 'bg-violet-soft text-violet border-violet/20',
         rose: 'bg-rose-soft text-rose border-rose/20',
-        dark: 'bg-pill text-white border-white/10',
+        dark: 'bg-pill text-white dark:text-[#141416] border-white/10',
         glassDark: 'bg-white/10 text-white/90 border-white/15',
       },
     },
@@ -26,21 +26,22 @@ export interface BadgeProps
   extends React.HTMLAttributes<HTMLSpanElement>,
     VariantProps<typeof badgeVariants> {
   dot?: boolean
+  pulse?: boolean
 }
 
-export function Badge({ className, tone, dot, children, ...props }: BadgeProps) {
+export function Badge({ className, tone, dot, pulse, children, ...props }: BadgeProps) {
   return (
     <span className={cn(badgeVariants({ tone }), className)} {...props}>
       {dot && (
         <span
           className={cn(
             'size-1.5 rounded-full',
-            tone === 'sage' && 'bg-sage',
-            tone === 'amber' && 'bg-amber',
-            tone === 'violet' && 'bg-violet',
-            tone === 'rose' && 'bg-rose',
-            tone === 'dark' && 'bg-emerald-400',
-            tone === 'glassDark' && 'bg-white/80',
+            tone === 'sage' && 'bg-sage motion-dot-breathe',
+            tone === 'amber' && (pulse ? 'bg-amber motion-dot-breathe' : 'bg-amber'),
+            tone === 'violet' && (pulse ? 'bg-violet motion-dot-breathe' : 'bg-violet'),
+            tone === 'rose' && (pulse ? 'bg-rose motion-dot-breathe' : 'bg-rose'),
+            tone === 'dark' && 'bg-emerald-400 motion-dot-breathe',
+            tone === 'glassDark' && 'bg-white/85 motion-dot-breathe',
             (!tone || tone === 'neutral') && 'bg-ink-faint',
           )}
         />

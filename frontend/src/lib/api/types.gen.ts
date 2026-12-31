@@ -15,6 +15,16 @@ export type ActionMessageResponse = {
 };
 
 /**
+ * ActivityAccountsUpdateRequest
+ */
+export type ActivityAccountsUpdateRequest = {
+    /**
+     * Bound Account Ids
+     */
+    bound_account_ids?: Array<number>;
+};
+
+/**
  * ActivityEnrollRequest
  */
 export type ActivityEnrollRequest = {
@@ -27,6 +37,10 @@ export type ActivityEnrollRequest = {
      * Bound Account Id
      */
     bound_account_id?: number | null;
+    /**
+     * Bound Account Ids
+     */
+    bound_account_ids?: Array<number> | null;
 };
 
 /**
@@ -111,7 +125,7 @@ export type ActivityItem = {
     /**
      * Bind Type
      */
-    bind_type: 'yyb_qr' | 'env' | 'direct';
+    bind_type: 'yyb_qr' | 'env' | 'config';
     /**
      * Env Name
      */
@@ -124,6 +138,10 @@ export type ActivityItem = {
      * Ql Endpoint Id
      */
     ql_endpoint_id?: number | null;
+    /**
+     * Ql Sync Mode
+     */
+    ql_sync_mode?: 'config' | 'env' | 'task';
     /**
      * Points Cost
      */
@@ -180,6 +198,10 @@ export type ActivityItem = {
      * Bound Account Id
      */
     bound_account_id?: number | null;
+    /**
+     * Selected Bound Account Ids
+     */
+    selected_bound_account_ids?: Array<number>;
     preferences: ActivityPreferences;
     /**
      * Last Run At
@@ -236,6 +258,64 @@ export type ActivityPreferences = {
 };
 
 /**
+ * ActivityResultImportItem
+ */
+export type ActivityResultImportItem = {
+    /**
+     * User Id
+     */
+    user_id?: number | null;
+    /**
+     * External Ref
+     */
+    external_ref?: string;
+    /**
+     * Prize Name
+     */
+    prize_name: string;
+    /**
+     * Reward Points
+     */
+    reward_points?: number;
+    /**
+     * Idempotency Key
+     */
+    idempotency_key: string;
+    /**
+     * Note
+     */
+    note?: string;
+    /**
+     * Auto Pay
+     */
+    auto_pay?: boolean;
+};
+
+/**
+ * ActivityResultImportRequest
+ */
+export type ActivityResultImportRequest = {
+    /**
+     * Items
+     */
+    items: Array<ActivityResultImportItem>;
+};
+
+/**
+ * AdminActivityBulkStatusRequest
+ */
+export type AdminActivityBulkStatusRequest = {
+    /**
+     * Activity Ids
+     */
+    activity_ids: Array<number>;
+    /**
+     * Status
+     */
+    status: 'enabled' | 'disabled';
+};
+
+/**
  * AdminActivityCreateRequest
  */
 export type AdminActivityCreateRequest = {
@@ -246,7 +326,7 @@ export type AdminActivityCreateRequest = {
     /**
      * Channel
      */
-    channel?: 'yyb' | 'qinglong' | 'custom' | 'xiaocan';
+    channel?: 'yyb' | 'qinglong';
     /**
      * Category
      */
@@ -262,7 +342,7 @@ export type AdminActivityCreateRequest = {
     /**
      * Bind Type
      */
-    bind_type?: 'yyb_qr' | 'env' | 'direct';
+    bind_type?: 'yyb_qr' | 'env' | 'config';
     /**
      * Env Name
      */
@@ -275,6 +355,38 @@ export type AdminActivityCreateRequest = {
      * Ql Endpoint Id
      */
     ql_endpoint_id?: number | null;
+    /**
+     * Ql Sync Mode
+     */
+    ql_sync_mode?: 'config' | 'env' | 'task';
+    /**
+     * Inject Var Name
+     */
+    inject_var_name?: string;
+    /**
+     * Inject Format
+     */
+    inject_format?: 'server_lines' | 'at' | 'lines' | 'comma';
+    /**
+     * Inject Server Prefix
+     */
+    inject_server_prefix?: string;
+    /**
+     * Task Env Overrides
+     */
+    task_env_overrides?: string | null;
+    /**
+     * Pre Run Command
+     */
+    pre_run_command?: string | null;
+    /**
+     * Post Run Command
+     */
+    post_run_command?: string | null;
+    /**
+     * Pre Run Fail Abort
+     */
+    pre_run_fail_abort?: boolean;
     /**
      * Points Cost
      */
@@ -314,6 +426,86 @@ export type AdminActivityCreateRequest = {
 };
 
 /**
+ * AdminActivityEnrollmentItem
+ */
+export type AdminActivityEnrollmentItem = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * User Id
+     */
+    user_id: number;
+    /**
+     * User Email
+     */
+    user_email: string;
+    /**
+     * User Nickname
+     */
+    user_nickname: string;
+    /**
+     * Bound Account Id
+     */
+    bound_account_id?: number | null;
+    /**
+     * Bound Account Label
+     */
+    bound_account_label?: string;
+    /**
+     * Bound Account Labels
+     */
+    bound_account_labels?: Array<string>;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Points Cost
+     */
+    points_cost: number;
+    /**
+     * Priority Cost
+     */
+    priority_cost: number;
+    /**
+     * Priority Weight
+     */
+    priority_weight: number;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * AdminActivityEnrollmentsResponse
+ */
+export type AdminActivityEnrollmentsResponse = {
+    /**
+     * Activity Id
+     */
+    activity_id: number;
+    /**
+     * Activity Name
+     */
+    activity_name: string;
+    /**
+     * Enrolled Count
+     */
+    enrolled_count: number;
+    /**
+     * Items
+     */
+    items: Array<AdminActivityEnrollmentItem>;
+};
+
+/**
  * AdminActivityItem
  */
 export type AdminActivityItem = {
@@ -344,7 +536,7 @@ export type AdminActivityItem = {
     /**
      * Bind Type
      */
-    bind_type: 'yyb_qr' | 'env' | 'direct';
+    bind_type: 'yyb_qr' | 'env' | 'config';
     /**
      * Env Name
      */
@@ -357,6 +549,38 @@ export type AdminActivityItem = {
      * Ql Endpoint Id
      */
     ql_endpoint_id?: number | null;
+    /**
+     * Ql Sync Mode
+     */
+    ql_sync_mode?: 'config' | 'env' | 'task';
+    /**
+     * Inject Var Name
+     */
+    inject_var_name?: string;
+    /**
+     * Inject Format
+     */
+    inject_format?: 'server_lines' | 'at' | 'lines' | 'comma';
+    /**
+     * Inject Server Prefix
+     */
+    inject_server_prefix?: string;
+    /**
+     * Task Env Overrides
+     */
+    task_env_overrides?: string | null;
+    /**
+     * Pre Run Command
+     */
+    pre_run_command?: string | null;
+    /**
+     * Post Run Command
+     */
+    post_run_command?: string | null;
+    /**
+     * Pre Run Fail Abort
+     */
+    pre_run_fail_abort?: boolean;
     /**
      * Points Cost
      */
@@ -428,7 +652,7 @@ export type AdminActivityUpdateRequest = {
     /**
      * Channel
      */
-    channel?: ('yyb' | 'qinglong' | 'custom' | 'xiaocan') | null;
+    channel?: ('yyb' | 'qinglong') | null;
     /**
      * Category
      */
@@ -444,7 +668,7 @@ export type AdminActivityUpdateRequest = {
     /**
      * Bind Type
      */
-    bind_type?: ('yyb_qr' | 'env' | 'direct') | null;
+    bind_type?: ('yyb_qr' | 'env' | 'config') | null;
     /**
      * Env Name
      */
@@ -457,6 +681,38 @@ export type AdminActivityUpdateRequest = {
      * Ql Endpoint Id
      */
     ql_endpoint_id?: number | null;
+    /**
+     * Ql Sync Mode
+     */
+    ql_sync_mode?: ('config' | 'env' | 'task') | null;
+    /**
+     * Inject Var Name
+     */
+    inject_var_name?: string | null;
+    /**
+     * Inject Format
+     */
+    inject_format?: ('server_lines' | 'at' | 'lines' | 'comma') | null;
+    /**
+     * Inject Server Prefix
+     */
+    inject_server_prefix?: string | null;
+    /**
+     * Task Env Overrides
+     */
+    task_env_overrides?: string | null;
+    /**
+     * Pre Run Command
+     */
+    pre_run_command?: string | null;
+    /**
+     * Post Run Command
+     */
+    post_run_command?: string | null;
+    /**
+     * Pre Run Fail Abort
+     */
+    pre_run_fail_abort?: boolean | null;
     /**
      * Points Cost
      */
@@ -578,6 +834,10 @@ export type AdminProductCreateRequest = {
      */
     product_type: 'vip' | 'slot' | 'membership' | 'pack';
     /**
+     * Target Vip Level
+     */
+    target_vip_level?: number;
+    /**
      * Grant Value
      */
     grant_value: number;
@@ -623,6 +883,10 @@ export type AdminProductItem = {
      * Product Type
      */
     product_type: 'vip' | 'slot' | 'membership' | 'pack';
+    /**
+     * Target Vip Level
+     */
+    target_vip_level?: number;
     /**
      * Grant Value
      */
@@ -683,6 +947,10 @@ export type AdminProductUpdateRequest = {
      * Product Type
      */
     product_type?: ('vip' | 'slot' | 'membership' | 'pack') | null;
+    /**
+     * Target Vip Level
+     */
+    target_vip_level?: number | null;
     /**
      * Grant Value
      */
@@ -884,6 +1152,20 @@ export type AnnouncementItem = {
 };
 
 /**
+ * AnnouncementUpsertRequest
+ */
+export type AnnouncementUpsertRequest = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Content
+     */
+    content?: string;
+};
+
+/**
  * AuditLogItem
  */
 export type AuditLogItem = {
@@ -972,9 +1254,17 @@ export type BoundAccountOut = {
      */
     endpoint_name?: string;
     /**
+     * Endpoint Status
+     */
+    endpoint_status?: string;
+    /**
      * Channel
      */
     channel: 'yyb' | 'qinglong';
+    /**
+     * Login Channel
+     */
+    login_channel?: string;
     /**
      * External Ref
      */
@@ -984,9 +1274,33 @@ export type BoundAccountOut = {
      */
     nickname: string;
     /**
+     * Remark
+     */
+    remark?: string;
+    /**
+     * Avatar
+     */
+    avatar?: string;
+    /**
      * Status
      */
     status: 'active' | 'expired' | 'disabled';
+    /**
+     * Last Refresh At
+     */
+    last_refresh_at?: string | null;
+    /**
+     * Last Keepalive Message
+     */
+    last_keepalive_message?: string;
+    /**
+     * Last Keepalive Ok
+     */
+    last_keepalive_ok?: boolean | null;
+    /**
+     * Enrolled Projects Count
+     */
+    enrolled_projects_count?: number;
     /**
      * Meta
      */
@@ -1050,6 +1364,14 @@ export type CardBatchCreateResponse = {
      */
     channel_tag: string;
     /**
+     * Creator Label
+     */
+    creator_label?: string;
+    /**
+     * Created At
+     */
+    created_at?: string;
+    /**
      * Codes
      */
     codes: Array<string>;
@@ -1057,6 +1379,106 @@ export type CardBatchCreateResponse = {
      * Items
      */
     items: Array<CardItem>;
+};
+
+/**
+ * CardBatchSummaryItem
+ */
+export type CardBatchSummaryItem = {
+    /**
+     * Batch Id
+     */
+    batch_id: string;
+    /**
+     * Points Value
+     */
+    points_value: number;
+    /**
+     * Channel Tag
+     */
+    channel_tag: string;
+    /**
+     * Total Count
+     */
+    total_count: number;
+    /**
+     * Unused Count
+     */
+    unused_count: number;
+    /**
+     * Used Count
+     */
+    used_count: number;
+    /**
+     * Void Count
+     */
+    void_count: number;
+    /**
+     * Archived Count
+     */
+    archived_count: number;
+    /**
+     * Creator Label
+     */
+    creator_label?: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * CardBatchSummaryResponse
+ */
+export type CardBatchSummaryResponse = {
+    /**
+     * Items
+     */
+    items: Array<CardBatchSummaryItem>;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * CardBulkActionRequest
+ */
+export type CardBulkActionRequest = {
+    /**
+     * Action
+     */
+    action: 'void' | 'archive' | 'unarchive' | 'delete';
+    /**
+     * Card Ids
+     */
+    card_ids?: Array<number> | null;
+    /**
+     * Batch Id
+     */
+    batch_id?: string | null;
+};
+
+/**
+ * CardBulkActionResponse
+ */
+export type CardBulkActionResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Affected
+     */
+    affected?: number;
+    /**
+     * Skipped
+     */
+    skipped?: number;
+    /**
+     * Message
+     */
+    message: string;
 };
 
 /**
@@ -1096,9 +1518,29 @@ export type CardItem = {
      */
     used_at?: string | null;
     /**
+     * Used User Email
+     */
+    used_user_email?: string;
+    /**
+     * Used User Nickname
+     */
+    used_user_nickname?: string;
+    /**
+     * Used Balance After
+     */
+    used_balance_after?: number | null;
+    /**
      * Created By
      */
     created_by?: number | null;
+    /**
+     * Creator Label
+     */
+    creator_label?: string;
+    /**
+     * Archived At
+     */
+    archived_at?: string | null;
     /**
      * Created At
      */
@@ -1125,6 +1567,20 @@ export type CardListResponse = {
      * Size
      */
     size: number;
+};
+
+/**
+ * ChangePasswordRequest
+ */
+export type ChangePasswordRequest = {
+    /**
+     * Current Password
+     */
+    current_password: string;
+    /**
+     * New Password
+     */
+    new_password: string;
 };
 
 /**
@@ -1173,6 +1629,26 @@ export type CheckinDayItem = {
      * Reward
      */
     reward?: number;
+    /**
+     * Daily Done
+     */
+    daily_done?: boolean;
+    /**
+     * Surprise Done
+     */
+    surprise_done?: boolean;
+    /**
+     * Daily Reward
+     */
+    daily_reward?: number | null;
+    /**
+     * Surprise Reward
+     */
+    surprise_reward?: number | null;
+    /**
+     * Is Today
+     */
+    is_today?: boolean;
 };
 
 /**
@@ -1236,6 +1712,18 @@ export type DashboardResponse = {
      * Today Reward
      */
     today_reward?: number | null;
+    /**
+     * Surprise Checked In Today
+     */
+    surprise_checked_in_today?: boolean;
+    /**
+     * Surprise Today Reward
+     */
+    surprise_today_reward?: number | null;
+    /**
+     * Surprise Pool
+     */
+    surprise_pool?: Array<number>;
     /**
      * Daily Base Reward
      */
@@ -1319,6 +1807,14 @@ export type EndpointCheckResponse = {
      * Message
      */
     message: string;
+    /**
+     * Scan Settings Supported
+     */
+    scan_settings_supported?: boolean | null;
+    /**
+     * Active Scan Channel
+     */
+    active_scan_channel?: string | null;
 };
 
 /**
@@ -1328,7 +1824,7 @@ export type EndpointCreate = {
     /**
      * Kind
      */
-    kind: 'qinglong' | 'yyb';
+    kind: 'qinglong' | 'yyb' | 'daidai';
     /**
      * Name
      */
@@ -1341,6 +1837,22 @@ export type EndpointCreate = {
      * Enabled
      */
     enabled?: boolean;
+    /**
+     * Default Scan Channel
+     */
+    default_scan_channel?: 'yyb' | 'pcmgr' | 'gameassist';
+    /**
+     * Note
+     */
+    note?: string;
+    /**
+     * Sort Order
+     */
+    sort_order?: number;
+    /**
+     * Is Default
+     */
+    is_default?: boolean;
     /**
      * Client Id
      */
@@ -1388,7 +1900,7 @@ export type EndpointOut = {
     /**
      * Kind
      */
-    kind: 'qinglong' | 'yyb';
+    kind: 'qinglong' | 'yyb' | 'daidai';
     /**
      * Name
      */
@@ -1409,6 +1921,42 @@ export type EndpointOut = {
      * Status
      */
     status: 'active' | 'degraded' | 'standby' | 'disabled';
+    /**
+     * Default Scan Channel
+     */
+    default_scan_channel?: string;
+    /**
+     * Note
+     */
+    note?: string;
+    /**
+     * Sort Order
+     */
+    sort_order?: number;
+    /**
+     * Is Default
+     */
+    is_default?: boolean;
+    /**
+     * Project Ref Count
+     */
+    project_ref_count?: number;
+    /**
+     * Bound Account Count
+     */
+    bound_account_count?: number;
+    /**
+     * Runtime Job Count
+     */
+    runtime_job_count?: number;
+    /**
+     * Scan Settings Supported
+     */
+    scan_settings_supported?: boolean | null;
+    /**
+     * Active Scan Channel
+     */
+    active_scan_channel?: string | null;
     /**
      * Has Client Id
      */
@@ -1483,6 +2031,22 @@ export type EndpointUpdate = {
      * Enabled
      */
     enabled?: boolean | null;
+    /**
+     * Default Scan Channel
+     */
+    default_scan_channel?: ('yyb' | 'pcmgr' | 'gameassist') | null;
+    /**
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Sort Order
+     */
+    sort_order?: number | null;
+    /**
+     * Is Default
+     */
+    is_default?: boolean | null;
     /**
      * Client Id
      */
@@ -1936,6 +2500,54 @@ export type MyAccountsResponse = {
 };
 
 /**
+ * NotificationListResponse
+ */
+export type NotificationListResponse = {
+    /**
+     * Items
+     */
+    items: Array<NotificationOut>;
+    /**
+     * Unread Count
+     */
+    unread_count: number;
+};
+
+/**
+ * NotificationOut
+ */
+export type NotificationOut = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Body
+     */
+    body: string;
+    /**
+     * Ref Id
+     */
+    ref_id: string;
+    /**
+     * Read At
+     */
+    read_at?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
  * OrderOut
  */
 export type OrderOut = {
@@ -1987,60 +2599,6 @@ export type OrderOut = {
      * Updated At
      */
     updated_at: string;
-};
-
-/**
- * PaymentCallbackPayload
- */
-export type PaymentCallbackPayload = {
-    /**
-     * Order No
-     */
-    order_no: string;
-    /**
-     * External Trade No
-     */
-    external_trade_no: string;
-    /**
-     * Status
-     */
-    status: 'paid' | 'failed' | 'cancelled' | 'refunded';
-    /**
-     * Amount Cents
-     */
-    amount_cents?: number;
-    /**
-     * Signature
-     */
-    signature?: string;
-    /**
-     * Raw
-     */
-    raw?: {
-        [key: string]: unknown;
-    };
-};
-
-/**
- * PaymentCallbackResponse
- */
-export type PaymentCallbackResponse = {
-    /**
-     * Ok
-     */
-    ok?: boolean;
-    /**
-     * Order No
-     */
-    order_no: string;
-    /**
-     * Status
-     */
-    status: string;
-    /**
-     * Message
-     */
-    message: string;
 };
 
 /**
@@ -2108,6 +2666,18 @@ export type PointsSummaryResponse = {
      */
     today_reward?: number | null;
     /**
+     * Surprise Checked In Today
+     */
+    surprise_checked_in_today?: boolean;
+    /**
+     * Surprise Today Reward
+     */
+    surprise_today_reward?: number | null;
+    /**
+     * Surprise Pool
+     */
+    surprise_pool?: Array<number>;
+    /**
      * Daily Base Reward
      */
     daily_base_reward: number;
@@ -2143,6 +2713,10 @@ export type ProductItem = {
      */
     product_type: 'vip' | 'slot' | 'membership' | 'pack';
     /**
+     * Target Vip Level
+     */
+    target_vip_level?: number;
+    /**
      * Grant Value
      */
     grant_value: number;
@@ -2166,6 +2740,36 @@ export type ProductItem = {
      * Status
      */
     status?: 'enabled' | 'disabled';
+};
+
+/**
+ * PublicAuthConfigResponse
+ */
+export type PublicAuthConfigResponse = {
+    /**
+     * Invite Code Required
+     */
+    invite_code_required?: boolean;
+    /**
+     * Email Domain Mode
+     */
+    email_domain_mode?: 'all' | 'whitelist' | 'blacklist';
+    /**
+     * Smtp Configured
+     */
+    smtp_configured?: boolean;
+    /**
+     * Email Otp Enabled
+     */
+    email_otp_enabled?: boolean;
+    /**
+     * Password Min Length
+     */
+    password_min_length?: number;
+    /**
+     * Site Name
+     */
+    site_name?: string;
 };
 
 /**
@@ -2265,6 +2869,21 @@ export type RedeemResponse = {
 };
 
 /**
+ * RefreshBoundAccountResponse
+ */
+export type RefreshBoundAccountResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    account: BoundAccountOut;
+};
+
+/**
  * RefreshRequest
  */
 export type RefreshRequest = {
@@ -2287,6 +2906,10 @@ export type RegisterRequest = {
      */
     password: string;
     /**
+     * Verification Code
+     */
+    verification_code: string;
+    /**
      * Nickname
      */
     nickname?: string;
@@ -2297,6 +2920,24 @@ export type RegisterRequest = {
 };
 
 /**
+ * ResetPasswordRequest
+ */
+export type ResetPasswordRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Verification Code
+     */
+    verification_code: string;
+    /**
+     * New Password
+     */
+    new_password: string;
+};
+
+/**
  * RuntimeJobToggleRequest
  */
 export type RuntimeJobToggleRequest = {
@@ -2304,6 +2945,54 @@ export type RuntimeJobToggleRequest = {
      * Enabled
      */
     enabled?: boolean | null;
+};
+
+/**
+ * SendEmailOtpRequest
+ */
+export type SendEmailOtpRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Purpose
+     */
+    purpose?: 'register' | 'reset_password';
+    /**
+     * Invite Code
+     */
+    invite_code?: string | null;
+};
+
+/**
+ * SendEmailOtpResponse
+ */
+export type SendEmailOtpResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Cooldown Seconds
+     */
+    cooldown_seconds?: number;
+    /**
+     * Expires In Seconds
+     */
+    expires_in_seconds?: number;
+    /**
+     * Delivery Mode
+     */
+    delivery_mode?: 'smtp' | 'dev_fallback';
+    /**
+     * Dev Code
+     */
+    dev_code?: string | null;
 };
 
 /**
@@ -2346,6 +3035,36 @@ export type SseTicketResponse = {
      * Expires In
      */
     expires_in?: number;
+};
+
+/**
+ * SyncYybAccountsResponse
+ */
+export type SyncYybAccountsResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Imported
+     */
+    imported?: number;
+    /**
+     * Updated
+     */
+    updated?: number;
+    /**
+     * Marked Offline
+     */
+    marked_offline?: number;
+    /**
+     * Skipped
+     */
+    skipped?: number;
 };
 
 /**
@@ -2578,6 +3297,53 @@ export type TransactionListResponse = {
 };
 
 /**
+ * UnbindBoundAccountResponse
+ */
+export type UnbindBoundAccountResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Cancelled Enrollments
+     */
+    cancelled_enrollments?: number;
+    /**
+     * Ql Sync Summary
+     */
+    ql_sync_summary?: string;
+};
+
+/**
+ * UpdateBoundAccountRemarkRequest
+ */
+export type UpdateBoundAccountRemarkRequest = {
+    /**
+     * Remark
+     */
+    remark?: string;
+};
+
+/**
+ * UpdateBoundAccountRemarkResponse
+ */
+export type UpdateBoundAccountRemarkResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message?: string;
+    account: BoundAccountOut;
+};
+
+/**
  * UserProfile
  */
 export type UserProfile = {
@@ -2661,6 +3427,10 @@ export type UserProfile = {
      * Last Login At
      */
     last_login_at?: string | null;
+    /**
+     * Must Change Password
+     */
+    must_change_password?: boolean;
     /**
      * Created At
      */
@@ -2811,6 +3581,14 @@ export type YybQrStartRequest = {
      * Project Id
      */
     project_id?: number | null;
+    /**
+     * Scan Channel
+     */
+    scan_channel?: ('yyb' | 'pcmgr' | 'gameassist') | null;
+    /**
+     * Rebind Account Id
+     */
+    rebind_account_id?: number | null;
     proxy?: YybProxyConfig | null;
 };
 
@@ -2830,6 +3608,26 @@ export type YybQrStartResponse = {
      * Project Id
      */
     project_id?: number | null;
+    /**
+     * Scan Channel
+     */
+    scan_channel?: 'yyb' | 'pcmgr' | 'gameassist';
+    /**
+     * Effective Channel
+     */
+    effective_channel?: string;
+    /**
+     * Channel Mode
+     */
+    channel_mode?: string;
+    /**
+     * Channel Forwarded
+     */
+    channel_forwarded?: boolean;
+    /**
+     * Channel Message
+     */
+    channel_message?: string;
     /**
      * Status
      */
@@ -2864,6 +3662,22 @@ export type YybQrStatusResponse = {
      * Status
      */
     status: 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'cancelled' | 'failed';
+    /**
+     * Scan Channel
+     */
+    scan_channel?: string;
+    /**
+     * Effective Channel
+     */
+    effective_channel?: string;
+    /**
+     * Channel Mode
+     */
+    channel_mode?: string;
+    /**
+     * Channel Forwarded
+     */
+    channel_forwarded?: boolean;
     /**
      * External Ref
      */
@@ -3056,6 +3870,25 @@ export type GetHealthResponses = {
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
 
+export type GetReadinessData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/ready';
+};
+
+export type GetReadinessResponses = {
+    /**
+     * Response Getreadiness
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetReadinessResponse = GetReadinessResponses[keyof GetReadinessResponses];
+
 export type GetSiteInfoData = {
     body?: never;
     path?: never;
@@ -3112,6 +3945,47 @@ export type AuthLoginResponses = {
 };
 
 export type AuthLoginResponse = AuthLoginResponses[keyof AuthLoginResponses];
+
+export type AuthPublicConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/public-config';
+};
+
+export type AuthPublicConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicAuthConfigResponse;
+};
+
+export type AuthPublicConfigResponse = AuthPublicConfigResponses[keyof AuthPublicConfigResponses];
+
+export type AuthSendEmailCodeData = {
+    body: SendEmailOtpRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/send-email-code';
+};
+
+export type AuthSendEmailCodeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AuthSendEmailCodeError = AuthSendEmailCodeErrors[keyof AuthSendEmailCodeErrors];
+
+export type AuthSendEmailCodeResponses = {
+    /**
+     * Successful Response
+     */
+    200: SendEmailOtpResponse;
+};
+
+export type AuthSendEmailCodeResponse = AuthSendEmailCodeResponses[keyof AuthSendEmailCodeResponses];
 
 export type AuthRegisterData = {
     body: RegisterRequest;
@@ -3214,6 +4088,56 @@ export type AuthMeResponses = {
 
 export type AuthMeResponse = AuthMeResponses[keyof AuthMeResponses];
 
+export type AuthChangePasswordData = {
+    body: ChangePasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/change-password';
+};
+
+export type AuthChangePasswordErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AuthChangePasswordError = AuthChangePasswordErrors[keyof AuthChangePasswordErrors];
+
+export type AuthChangePasswordResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type AuthChangePasswordResponse = AuthChangePasswordResponses[keyof AuthChangePasswordResponses];
+
+export type AuthResetPasswordData = {
+    body: ResetPasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/reset-password';
+};
+
+export type AuthResetPasswordErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AuthResetPasswordError = AuthResetPasswordErrors[keyof AuthResetPasswordErrors];
+
+export type AuthResetPasswordResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type AuthResetPasswordResponse = AuthResetPasswordResponses[keyof AuthResetPasswordResponses];
+
 export type GetDashboardData = {
     body?: never;
     path?: never;
@@ -3287,6 +4211,36 @@ export type GetCheckinCalendarResponses = {
 };
 
 export type GetCheckinCalendarResponse = GetCheckinCalendarResponses[keyof GetCheckinCalendarResponses];
+
+export type GetCheckinCalendarByMonthData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Month
+         */
+        month?: string | null;
+    };
+    url: '/api/checkin/calendar';
+};
+
+export type GetCheckinCalendarByMonthErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetCheckinCalendarByMonthError = GetCheckinCalendarByMonthErrors[keyof GetCheckinCalendarByMonthErrors];
+
+export type GetCheckinCalendarByMonthResponses = {
+    /**
+     * Successful Response
+     */
+    200: CheckinCalendarResponse;
+};
+
+export type GetCheckinCalendarByMonthResponse = GetCheckinCalendarByMonthResponses[keyof GetCheckinCalendarByMonthResponses];
 
 export type GetPointsSummaryData = {
     body?: never;
@@ -3413,6 +4367,23 @@ export type PurchaseProductResponses = {
 
 export type PurchaseProductResponse = PurchaseProductResponses[keyof PurchaseProductResponses];
 
+export type ListPublicProductsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/products';
+};
+
+export type ListPublicProductsResponses = {
+    /**
+     * Response Listpublicproducts
+     * Successful Response
+     */
+    200: Array<ProductItem>;
+};
+
+export type ListPublicProductsResponse = ListPublicProductsResponses[keyof ListPublicProductsResponses];
+
 export type ListActivitiesData = {
     body?: never;
     path?: never;
@@ -3488,6 +4459,39 @@ export type EnrollActivityResponses = {
 
 export type EnrollActivityResponse = EnrollActivityResponses[keyof EnrollActivityResponses];
 
+export type UpdateActivityAccountsData = {
+    body: ActivityAccountsUpdateRequest;
+    path: {
+        /**
+         * Activity Id
+         */
+        activity_id: number;
+    };
+    query?: never;
+    url: '/api/activities/{activity_id}/accounts';
+};
+
+export type UpdateActivityAccountsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateActivityAccountsError = UpdateActivityAccountsErrors[keyof UpdateActivityAccountsErrors];
+
+export type UpdateActivityAccountsResponses = {
+    /**
+     * Response Updateactivityaccounts
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type UpdateActivityAccountsResponse = UpdateActivityAccountsResponses[keyof UpdateActivityAccountsResponses];
+
 export type CancelActivityData = {
     body?: never;
     path: {
@@ -3518,8 +4522,8 @@ export type CancelActivityResponses = {
 
 export type CancelActivityResponse = CancelActivityResponses[keyof CancelActivityResponses];
 
-export type UpdateActivityPreferencesData = {
-    body: ActivityPreferences;
+export type ListActivityResultsData = {
+    body?: never;
     path: {
         /**
          * Activity Id
@@ -3527,26 +4531,29 @@ export type UpdateActivityPreferencesData = {
         activity_id: number;
     };
     query?: never;
-    url: '/api/activities/{activity_id}/preferences';
+    url: '/api/activities/{activity_id}/results';
 };
 
-export type UpdateActivityPreferencesErrors = {
+export type ListActivityResultsErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type UpdateActivityPreferencesError = UpdateActivityPreferencesErrors[keyof UpdateActivityPreferencesErrors];
+export type ListActivityResultsError = ListActivityResultsErrors[keyof ListActivityResultsErrors];
 
-export type UpdateActivityPreferencesResponses = {
+export type ListActivityResultsResponses = {
     /**
+     * Response Listactivityresults
      * Successful Response
      */
-    200: ActivityEnrollResponse;
+    200: {
+        [key: string]: unknown;
+    };
 };
 
-export type UpdateActivityPreferencesResponse = UpdateActivityPreferencesResponses[keyof UpdateActivityPreferencesResponses];
+export type ListActivityResultsResponse = ListActivityResultsResponses[keyof ListActivityResultsResponses];
 
 export type StartYybQrData = {
     /**
@@ -3692,6 +4699,39 @@ export type StreamYybQrEventsResponses = {
     200: unknown;
 };
 
+export type GetActivityLiveStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/activities/live-status';
+};
+
+export type GetActivityLiveStatusResponses = {
+    /**
+     * Response Getactivitylivestatus
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetActivityLiveStatusResponse = GetActivityLiveStatusResponses[keyof GetActivityLiveStatusResponses];
+
+export type StreamActivityEventsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/activities/events';
+};
+
+export type StreamActivityEventsResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type ListMyAccountsData = {
     body?: never;
     path?: never;
@@ -3707,6 +4747,36 @@ export type ListMyAccountsResponses = {
 };
 
 export type ListMyAccountsResponse = ListMyAccountsResponses[keyof ListMyAccountsResponses];
+
+export type RefreshMyAccountData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/me/accounts/{account_id}/refresh';
+};
+
+export type RefreshMyAccountErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RefreshMyAccountError = RefreshMyAccountErrors[keyof RefreshMyAccountErrors];
+
+export type RefreshMyAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: RefreshBoundAccountResponse;
+};
+
+export type RefreshMyAccountResponse = RefreshMyAccountResponses[keyof RefreshMyAccountResponses];
 
 export type UnbindMyAccountData = {
     body?: never;
@@ -3733,40 +4803,152 @@ export type UnbindMyAccountResponses = {
     /**
      * Successful Response
      */
-    200: ActionMessageResponse;
+    200: UnbindBoundAccountResponse;
 };
 
 export type UnbindMyAccountResponse = UnbindMyAccountResponses[keyof UnbindMyAccountResponses];
 
-export type PaymentCallbackData = {
-    body: PaymentCallbackPayload;
-    path: {
+export type SyncMyYybAccountsData = {
+    body?: never;
+    path?: never;
+    query?: {
         /**
-         * Provider
+         * Endpoint Id
          */
-        provider: string;
+        endpoint_id?: number | null;
     };
-    query?: never;
-    url: '/api/payments/callback/{provider}';
+    url: '/api/me/accounts/sync-yyb';
 };
 
-export type PaymentCallbackErrors = {
+export type SyncMyYybAccountsErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type PaymentCallbackError = PaymentCallbackErrors[keyof PaymentCallbackErrors];
+export type SyncMyYybAccountsError = SyncMyYybAccountsErrors[keyof SyncMyYybAccountsErrors];
 
-export type PaymentCallbackResponses = {
+export type SyncMyYybAccountsResponses = {
     /**
      * Successful Response
      */
-    200: PaymentCallbackResponse;
+    200: SyncYybAccountsResponse;
 };
 
-export type PaymentCallbackResponse2 = PaymentCallbackResponses[keyof PaymentCallbackResponses];
+export type SyncMyYybAccountsResponse = SyncMyYybAccountsResponses[keyof SyncMyYybAccountsResponses];
+
+export type UpdateBoundAccountRemarkData = {
+    body: UpdateBoundAccountRemarkRequest;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/me/bound-accounts/{account_id}/remark';
+};
+
+export type UpdateBoundAccountRemarkErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateBoundAccountRemarkError = UpdateBoundAccountRemarkErrors[keyof UpdateBoundAccountRemarkErrors];
+
+export type UpdateBoundAccountRemarkResponses = {
+    /**
+     * Successful Response
+     */
+    200: UpdateBoundAccountRemarkResponse;
+};
+
+export type UpdateBoundAccountRemarkResponse2 = UpdateBoundAccountRemarkResponses[keyof UpdateBoundAccountRemarkResponses];
+
+export type ListNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/notifications';
+};
+
+export type ListNotificationsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListNotificationsError = ListNotificationsErrors[keyof ListNotificationsErrors];
+
+export type ListNotificationsResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotificationListResponse;
+};
+
+export type ListNotificationsResponse = ListNotificationsResponses[keyof ListNotificationsResponses];
+
+export type MarkNotificationReadData = {
+    body?: never;
+    path: {
+        /**
+         * Notification Id
+         */
+        notification_id: number;
+    };
+    query?: never;
+    url: '/api/notifications/{notification_id}/read';
+};
+
+export type MarkNotificationReadErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MarkNotificationReadError = MarkNotificationReadErrors[keyof MarkNotificationReadErrors];
+
+export type MarkNotificationReadResponses = {
+    /**
+     * Response Marknotificationread
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type MarkNotificationReadResponse = MarkNotificationReadResponses[keyof MarkNotificationReadResponses];
+
+export type MarkAllNotificationsReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notifications/read-all';
+};
+
+export type MarkAllNotificationsReadResponses = {
+    /**
+     * Response Markallnotificationsread
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type MarkAllNotificationsReadResponse = MarkAllNotificationsReadResponses[keyof MarkAllNotificationsReadResponses];
 
 export type StreamRuntimeEventsData = {
     body?: never;
@@ -4084,6 +5266,14 @@ export type AdminListCardsData = {
          * Channel Tag
          */
         channel_tag?: string | null;
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Archived
+         */
+        archived?: 'active' | 'archived' | 'all';
     };
     url: '/api/admin/cards';
 };
@@ -4105,6 +5295,40 @@ export type AdminListCardsResponses = {
 };
 
 export type AdminListCardsResponse = AdminListCardsResponses[keyof AdminListCardsResponses];
+
+export type AdminListCardBatchesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Channel Tag
+         */
+        channel_tag?: string | null;
+        /**
+         * Archived
+         */
+        archived?: 'active' | 'archived' | 'all';
+    };
+    url: '/api/admin/cards/batches';
+};
+
+export type AdminListCardBatchesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminListCardBatchesError = AdminListCardBatchesErrors[keyof AdminListCardBatchesErrors];
+
+export type AdminListCardBatchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: CardBatchSummaryResponse;
+};
+
+export type AdminListCardBatchesResponse = AdminListCardBatchesResponses[keyof AdminListCardBatchesResponses];
 
 export type AdminCreateCardBatchData = {
     body: CardBatchCreateRequest;
@@ -4130,6 +5354,31 @@ export type AdminCreateCardBatchResponses = {
 };
 
 export type AdminCreateCardBatchResponse = AdminCreateCardBatchResponses[keyof AdminCreateCardBatchResponses];
+
+export type AdminBulkCardsData = {
+    body: CardBulkActionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/cards/bulk';
+};
+
+export type AdminBulkCardsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminBulkCardsError = AdminBulkCardsErrors[keyof AdminBulkCardsErrors];
+
+export type AdminBulkCardsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CardBulkActionResponse;
+};
+
+export type AdminBulkCardsResponse = AdminBulkCardsResponses[keyof AdminBulkCardsResponses];
 
 export type AdminVoidCardData = {
     body?: never;
@@ -4349,6 +5598,61 @@ export type AdminCreateActivityResponses = {
 
 export type AdminCreateActivityResponse = AdminCreateActivityResponses[keyof AdminCreateActivityResponses];
 
+export type AdminBulkUpdateActivityStatusData = {
+    body: AdminActivityBulkStatusRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/activities/bulk-status';
+};
+
+export type AdminBulkUpdateActivityStatusErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminBulkUpdateActivityStatusError = AdminBulkUpdateActivityStatusErrors[keyof AdminBulkUpdateActivityStatusErrors];
+
+export type AdminBulkUpdateActivityStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type AdminBulkUpdateActivityStatusResponse = AdminBulkUpdateActivityStatusResponses[keyof AdminBulkUpdateActivityStatusResponses];
+
+export type AdminListActivityEnrollmentsData = {
+    body?: never;
+    path: {
+        /**
+         * Activity Id
+         */
+        activity_id: number;
+    };
+    query?: never;
+    url: '/api/admin/activities/{activity_id}/enrollments';
+};
+
+export type AdminListActivityEnrollmentsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminListActivityEnrollmentsError = AdminListActivityEnrollmentsErrors[keyof AdminListActivityEnrollmentsErrors];
+
+export type AdminListActivityEnrollmentsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminActivityEnrollmentsResponse;
+};
+
+export type AdminListActivityEnrollmentsResponse = AdminListActivityEnrollmentsResponses[keyof AdminListActivityEnrollmentsResponses];
+
 export type AdminDeleteActivityData = {
     body?: never;
     path: {
@@ -4409,6 +5713,69 @@ export type AdminUpdateActivityResponses = {
 
 export type AdminUpdateActivityResponse = AdminUpdateActivityResponses[keyof AdminUpdateActivityResponses];
 
+export type AdminSyncActivityTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Activity Id
+         */
+        activity_id: number;
+    };
+    query?: never;
+    url: '/api/admin/activities/{activity_id}/sync-task';
+};
+
+export type AdminSyncActivityTaskErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminSyncActivityTaskError = AdminSyncActivityTaskErrors[keyof AdminSyncActivityTaskErrors];
+
+export type AdminSyncActivityTaskResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActionMessageResponse;
+};
+
+export type AdminSyncActivityTaskResponse = AdminSyncActivityTaskResponses[keyof AdminSyncActivityTaskResponses];
+
+export type AdminImportActivityResultsData = {
+    body: ActivityResultImportRequest;
+    path: {
+        /**
+         * Activity Id
+         */
+        activity_id: number;
+    };
+    query?: never;
+    url: '/api/admin/activities/{activity_id}/results';
+};
+
+export type AdminImportActivityResultsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminImportActivityResultsError = AdminImportActivityResultsErrors[keyof AdminImportActivityResultsErrors];
+
+export type AdminImportActivityResultsResponses = {
+    /**
+     * Response Adminimportactivityresults
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type AdminImportActivityResultsResponse = AdminImportActivityResultsResponses[keyof AdminImportActivityResultsResponses];
+
 export type AdminGetSettingsData = {
     body?: never;
     path?: never;
@@ -4450,6 +5817,97 @@ export type AdminUpdateSettingsResponses = {
 
 export type AdminUpdateSettingsResponse = AdminUpdateSettingsResponses[keyof AdminUpdateSettingsResponses];
 
+export type AdminGetOverviewStatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/overview/stats';
+};
+
+export type AdminGetOverviewStatsResponses = {
+    /**
+     * Response Admingetoverviewstats
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type AdminGetOverviewStatsResponse = AdminGetOverviewStatsResponses[keyof AdminGetOverviewStatsResponses];
+
+export type AdminListAnnouncementsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/announcements';
+};
+
+export type AdminListAnnouncementsResponses = {
+    /**
+     * Response Adminlistannouncements
+     * Successful Response
+     */
+    200: Array<AnnouncementItem>;
+};
+
+export type AdminListAnnouncementsResponse = AdminListAnnouncementsResponses[keyof AdminListAnnouncementsResponses];
+
+export type AdminCreateAnnouncementData = {
+    body: AnnouncementUpsertRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/announcements';
+};
+
+export type AdminCreateAnnouncementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminCreateAnnouncementError = AdminCreateAnnouncementErrors[keyof AdminCreateAnnouncementErrors];
+
+export type AdminCreateAnnouncementResponses = {
+    /**
+     * Successful Response
+     */
+    201: AnnouncementItem;
+};
+
+export type AdminCreateAnnouncementResponse = AdminCreateAnnouncementResponses[keyof AdminCreateAnnouncementResponses];
+
+export type AdminUpdateAnnouncementData = {
+    body: AnnouncementUpsertRequest;
+    path: {
+        /**
+         * Announcement Id
+         */
+        announcement_id: number;
+    };
+    query?: never;
+    url: '/api/admin/announcements/{announcement_id}';
+};
+
+export type AdminUpdateAnnouncementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminUpdateAnnouncementError = AdminUpdateAnnouncementErrors[keyof AdminUpdateAnnouncementErrors];
+
+export type AdminUpdateAnnouncementResponses = {
+    /**
+     * Successful Response
+     */
+    200: AnnouncementItem;
+};
+
+export type AdminUpdateAnnouncementResponse = AdminUpdateAnnouncementResponses[keyof AdminUpdateAnnouncementResponses];
+
 export type AdminListEndpointsData = {
     body?: never;
     path?: never;
@@ -4457,7 +5915,7 @@ export type AdminListEndpointsData = {
         /**
          * Kind
          */
-        kind?: ('qinglong' | 'yyb') | null;
+        kind?: ('qinglong' | 'yyb' | 'daidai') | null;
     };
     url: '/api/admin/endpoints';
 };
@@ -4654,6 +6112,25 @@ export type AdminCheckEndpointResponses = {
 };
 
 export type AdminCheckEndpointResponse = AdminCheckEndpointResponses[keyof AdminCheckEndpointResponses];
+
+export type AdminCheckAllEndpointsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/endpoints/check-all';
+};
+
+export type AdminCheckAllEndpointsResponses = {
+    /**
+     * Response Admincheckallendpoints
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type AdminCheckAllEndpointsResponse = AdminCheckAllEndpointsResponses[keyof AdminCheckAllEndpointsResponses];
 
 export type AdminListRuntimeJobsData = {
     body?: never;

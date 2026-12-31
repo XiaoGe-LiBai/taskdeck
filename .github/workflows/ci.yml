@@ -1,0 +1,53 @@
+name: TaskDeck v2 CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Alembic single head & schema check
+        env:
+          TASKDECK_DATABASE_URL: sqlite:////tmp/td_ci_check.db
+        run: |
+          HEADS=$(alembic heads | wc -l)
+          test "$HEADS" -eq 1
+          alembic upgrade head
+          alembic check
+      - name: Check OpenAPI schema drift
+        run: |
+          python export_openapi.py
+          git diff --exit-code openapi.json
+      - name: Run backend pytest suite
+        run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck & Vite build
+        run: npm run build
+      - name: Production dependency audit (high+)
+        run: npm audit --omit=dev --audit-level=high

@@ -1,25 +1,110 @@
-"""Admin activity (Project) CRUD endpoints."""
+"""Admin activity (Project) CRUD, live enrollment counts, bulk status, and enrollment list."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
+import json
+import re
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from pydantic import BaseModel, Field
+
+from app.api.activities import _sync_project_aggregated_to_ql, get_live_enrolled_counts
+from app.api.notifications import push_notification
 from app.core.db import atomic_write_tx, get_db, utc_iso
 from app.core.errors import AppError
 from app.deps import require_admin
-from app.models import Project, ServiceEndpoint, User
+from app.models import ActivityResult, Project, ProjectEnrollment, ServiceEndpoint, User, UserBoundAccount
 from app.schemas.admin import (
+    AdminActivityBulkStatusRequest,
     AdminActivityCreateRequest,
+    AdminActivityEnrollmentItem,
+    AdminActivityEnrollmentsResponse,
     AdminActivityItem,
     AdminActivityListResponse,
     AdminActivityUpdateRequest,
 )
 from app.schemas.common import ActionMessageResponse
-from app.services.ledger import write_audit_log
+from app.services.ledger import credit_points, write_audit_log
 
 router = APIRouter(tags=["admin-activities"])
+
+
+_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _normalize_task_inject_var(raw: str | None) -> str:
+    val = (raw or "").strip() or "YYB_SERVER"
+    if not _VAR_NAME_RE.match(val):
+        raise AppError(
+            400,
+            "INVALID_INJECT_VAR_NAME",
+            "账号注入变量名须为合法标识符（字母/数字/下划线，且不能以数字开头，区分大小写）",
+        )
+    return val
+
+
+def _to_admin_item(row: Project, live_enrolled_count: int) -> AdminActivityItem:
+    item = AdminActivityItem.model_validate(row)
+    item.enrolled_count = live_enrolled_count
+    return item
+
+
+def _validate_channel_and_endpoints(
+    db: Session,
+    *,
+    channel: str,
+    bind_type: str,
+    endpoint_id: int | None,
+    ql_endpoint_id: int | None,
+    env_name: str,
+) -> str:
+    """Enforce coherent channel / bind_type / endpoint pairing. Returns normalized bind_type."""
+    if channel == "yyb":
+        effective_bind = "yyb_qr"
+        if endpoint_id is not None:
+            ep = db.get(ServiceEndpoint, endpoint_id)
+            if ep is None:
+                raise AppError(404, "ENDPOINT_NOT_FOUND", "关联服务端点不存在")
+            if ep.kind != "yyb":
+                raise AppError(400, "INVALID_ENDPOINT_KIND", "YYB 活动主端点必须是应用宝（yyb）节点")
+    elif channel == "qinglong":
+        if bind_type not in ("env", "config"):
+            raise AppError(
+                400,
+                "INVALID_BIND_TYPE",
+                "青龙活动仅支持环境变量（env）或配置文件（config）模式",
+            )
+        effective_bind = bind_type
+        if endpoint_id is None:
+            raise AppError(
+                400,
+                "ENDPOINT_REQUIRED",
+                "青龙活动必须选择青龙节点",
+            )
+        ep = db.get(ServiceEndpoint, endpoint_id)
+        if ep is None:
+            raise AppError(404, "ENDPOINT_NOT_FOUND", "关联服务端点不存在")
+        if ep.kind != "qinglong":
+            raise AppError(400, "INVALID_ENDPOINT_KIND", "青龙活动主端点必须是青龙（qinglong）节点")
+        if not env_name.strip():
+            label = "环境变量名" if bind_type == "env" else "config.sh 变量名"
+            raise AppError(
+                400,
+                "ENV_NAME_REQUIRED",
+                f"青龙 {bind_type} 活动必须填写{label}（env_name）",
+            )
+    else:
+        raise AppError(400, "INVALID_CHANNEL", "仅支持 yyb 或 qinglong 活动类型")
+
+    if ql_endpoint_id is not None:
+        ql_ep = db.get(ServiceEndpoint, ql_endpoint_id)
+        if ql_ep is None or ql_ep.kind not in ("qinglong", "daidai"):
+            raise AppError(400, "INVALID_QL_ENDPOINT", "关联调度面板节点不存在或类型不是 qinglong / daidai")
+
+    return effective_bind
 
 
 @router.get(
@@ -29,8 +114,9 @@ router = APIRouter(tags=["admin-activities"])
 )
 def list_activities(db: Session = Depends(get_db)) -> AdminActivityListResponse:
     rows = db.scalars(select(Project).order_by(Project.sort_order, Project.id)).all()
+    live_counts = get_live_enrolled_counts(db, [r.id for r in rows])
     return AdminActivityListResponse(
-        items=[AdminActivityItem.model_validate(r) for r in rows],
+        items=[_to_admin_item(r, live_counts.get(r.id, 0)) for r in rows],
         total=len(rows),
     )
 
@@ -51,24 +137,34 @@ def create_activity(
         if db.scalar(select(Project.id).where(Project.project_key == project_key)) is not None:
             raise AppError(409, "ACTIVITY_KEY_EXISTS", "活动标识已存在")
 
-        if payload.endpoint_id is not None and db.get(ServiceEndpoint, payload.endpoint_id) is None:
-            raise AppError(404, "ENDPOINT_NOT_FOUND", "关联服务端点不存在")
+        effective_bind = _validate_channel_and_endpoints(
+            db,
+            channel=payload.channel,
+            bind_type=payload.bind_type,
+            endpoint_id=payload.endpoint_id,
+            ql_endpoint_id=payload.ql_endpoint_id,
+            env_name=payload.env_name,
+        )
 
-        if payload.ql_endpoint_id is not None:
-            ql_ep = db.get(ServiceEndpoint, payload.ql_endpoint_id)
-            if ql_ep is None or ql_ep.kind != "qinglong":
-                raise AppError(400, "INVALID_QL_ENDPOINT", "关联青龙节点不存在或类型不是 qinglong")
-
+        is_task_mode = payload.channel == "yyb" and payload.ql_endpoint_id is not None and payload.ql_sync_mode == "task"
         row = Project(
             project_key=project_key,
             channel=payload.channel,
             category=payload.category.strip(),
             name=payload.name.strip(),
             description=payload.description.strip(),
-            bind_type=payload.bind_type,
+            bind_type=effective_bind,
             env_name=payload.env_name.strip(),
             endpoint_id=payload.endpoint_id,
-            ql_endpoint_id=payload.ql_endpoint_id,
+            ql_endpoint_id=payload.ql_endpoint_id if payload.channel == "yyb" else None,
+            ql_sync_mode=payload.ql_sync_mode if payload.channel == "yyb" else payload.bind_type,
+            inject_var_name=_normalize_task_inject_var(payload.inject_var_name) if is_task_mode else "",
+            inject_format=payload.inject_format if is_task_mode else "at",
+            inject_server_prefix=(payload.inject_server_prefix or "").strip() if is_task_mode else "",
+            task_env_overrides=((payload.task_env_overrides or "").strip() or None) if is_task_mode else None,
+            pre_run_command=((payload.pre_run_command or "").strip() or None) if is_task_mode else None,
+            post_run_command=((payload.post_run_command or "").strip() or None) if is_task_mode else None,
+            pre_run_fail_abort=bool(payload.pre_run_fail_abort) if is_task_mode else True,
             points_cost=payload.points_cost,
             priority_cost=payload.priority_cost,
             reward_hint=payload.reward_hint.strip(),
@@ -87,6 +183,7 @@ def create_activity(
         except IntegrityError as exc:
             raise AppError(409, "ACTIVITY_KEY_EXISTS", "活动标识已存在") from exc
 
+        item = _to_admin_item(row, 0)
         write_audit_log(
             db,
             admin,
@@ -94,9 +191,140 @@ def create_activity(
             target_type="project",
             target_id=row.id,
             before_obj={},
-            after_obj=AdminActivityItem.model_validate(row).model_dump(),
+            after_obj=item.model_dump(),
         )
-        return AdminActivityItem.model_validate(row)
+        return item
+
+
+@router.post(
+    "/activities/bulk-status",
+    response_model=ActionMessageResponse,
+    operation_id="adminBulkUpdateActivityStatus",
+)
+def bulk_update_activity_status(
+    payload: AdminActivityBulkStatusRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> ActionMessageResponse:
+    ids = list(dict.fromkeys(payload.activity_ids))
+    with atomic_write_tx(db):
+        rows = db.scalars(select(Project).where(Project.id.in_(ids))).all()
+        if not rows:
+            raise AppError(404, "ACTIVITY_NOT_FOUND", "未找到目标活动")
+        updated = 0
+        for row in rows:
+            if row.status != payload.status:
+                before = {"status": row.status}
+                row.status = payload.status
+                write_audit_log(
+                    db,
+                    admin,
+                    action="admin.activity.bulk_status",
+                    target_type="project",
+                    target_id=row.id,
+                    before_obj=before,
+                    after_obj={"status": payload.status},
+                )
+                updated += 1
+        db.flush()
+    label = "启用" if payload.status == "enabled" else "停用"
+    return ActionMessageResponse(ok=True, message=f"已批量{label} {updated} 个活动")
+
+
+@router.get(
+    "/activities/{activity_id}/enrollments",
+    response_model=AdminActivityEnrollmentsResponse,
+    operation_id="adminListActivityEnrollments",
+)
+def list_activity_enrollments(
+    activity_id: int,
+    db: Session = Depends(get_db),
+) -> AdminActivityEnrollmentsResponse:
+    project = db.get(Project, activity_id)
+    if not project:
+        raise AppError(404, "ACTIVITY_NOT_FOUND", "活动不存在")
+
+    rows = db.scalars(
+        select(ProjectEnrollment)
+        .where(ProjectEnrollment.project_id == activity_id)
+        .order_by(desc(ProjectEnrollment.priority_weight), ProjectEnrollment.id.asc())
+    ).all()
+
+    user_ids = list({r.user_id for r in rows})
+    users_map = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+    all_acc_ids: set[int] = set()
+    row_selected_ids: dict[int, list[int]] = {}
+    for r in rows:
+        sids: list[int] = []
+        if r.preferences_json:
+            try:
+                parsed = json.loads(r.preferences_json)
+                raw_ids = parsed.get("bound_account_ids") if isinstance(parsed, dict) else None
+                if isinstance(raw_ids, list):
+                    for item in raw_ids:
+                        if isinstance(item, int) and item not in sids:
+                            sids.append(item)
+            except Exception:
+                pass
+        if not sids and r.bound_account_id is not None:
+            sids.append(int(r.bound_account_id))
+        row_selected_ids[r.id] = sids
+        all_acc_ids.update(sids)
+
+    acc_map = (
+        {
+            a.id: a
+            for a in db.scalars(
+                select(UserBoundAccount).where(UserBoundAccount.id.in_(list(all_acc_ids)))
+            ).all()
+        }
+        if all_acc_ids
+        else {}
+    )
+
+    items: list[AdminActivityEnrollmentItem] = []
+    enrolled_count = 0
+    for r in rows:
+        if r.status == "enrolled":
+            enrolled_count += 1
+        u = users_map.get(r.user_id)
+        sids = row_selected_ids.get(r.id, [])
+        labels: list[str] = []
+        for aid in sids:
+            acc = acc_map.get(aid)
+            if acc is not None:
+                labels.append(acc.nickname or acc.external_ref)
+            else:
+                labels.append(f"#{aid}")
+        acc_label = " / ".join(labels)
+        items.append(
+            AdminActivityEnrollmentItem(
+                id=r.id,
+                user_id=r.user_id,
+                user_email=u.email if u else f"user#{r.user_id}",
+                user_nickname=u.nickname if u else "",
+                bound_account_id=r.bound_account_id,
+                bound_account_label=acc_label,
+                bound_account_labels=labels,
+                status=r.status,
+                points_cost=int(r.points_cost or 0),
+                priority_cost=int(r.priority_cost or 0),
+                priority_weight=int(r.priority_weight or 0),
+                created_at=r.created_at,
+                updated_at=r.updated_at,
+            )
+        )
+
+    return AdminActivityEnrollmentsResponse(
+        activity_id=project.id,
+        activity_name=project.name,
+        enrolled_count=enrolled_count,
+        items=items,
+    )
 
 
 @router.put(
@@ -115,7 +343,9 @@ def update_activity(
         if not row:
             raise AppError(404, "ACTIVITY_NOT_FOUND", "活动不存在")
 
-        before = AdminActivityItem.model_validate(row).model_dump()
+        live_before = get_live_enrolled_counts(db, [row.id]).get(row.id, 0)
+        before = _to_admin_item(row, live_before).model_dump()
+
         if payload.project_key is not None:
             new_key = payload.project_key.strip()
             dup = db.scalar(
@@ -124,31 +354,74 @@ def update_activity(
             if dup is not None:
                 raise AppError(409, "ACTIVITY_KEY_EXISTS", "活动标识已存在")
             row.project_key = new_key
-        if payload.channel is not None:
-            row.channel = payload.channel
+
+        next_channel = payload.channel if payload.channel is not None else row.channel
+        next_bind = payload.bind_type if payload.bind_type is not None else row.bind_type
+        next_ep_id = (
+            payload.endpoint_id if "endpoint_id" in payload.model_fields_set else row.endpoint_id
+        )
+        next_ql_id = (
+            payload.ql_endpoint_id
+            if "ql_endpoint_id" in payload.model_fields_set
+            else row.ql_endpoint_id
+        )
+        next_env_name = payload.env_name.strip() if payload.env_name is not None else row.env_name
+        effective_bind = _validate_channel_and_endpoints(
+            db,
+            channel=next_channel,
+            bind_type=next_bind,
+            endpoint_id=next_ep_id,
+            ql_endpoint_id=next_ql_id,
+            env_name=next_env_name,
+        )
+        row.channel = next_channel
+        row.bind_type = effective_bind
+        row.endpoint_id = next_ep_id
+        row.ql_endpoint_id = next_ql_id if next_channel == "yyb" else None
+        if next_channel == "yyb":
+            if payload.ql_sync_mode is not None:
+                row.ql_sync_mode = payload.ql_sync_mode
+        else:
+            row.ql_sync_mode = effective_bind
+        row.env_name = next_env_name
+
+        next_is_task_mode = (
+            row.channel == "yyb" and row.ql_endpoint_id is not None and row.ql_sync_mode == "task"
+        )
+        if not next_is_task_mode:
+            row.inject_var_name = ""
+            row.inject_format = "at"
+            row.inject_server_prefix = ""
+            row.task_env_overrides = None
+            row.pre_run_command = None
+            row.post_run_command = None
+            row.pre_run_fail_abort = True
+        else:
+            if payload.inject_var_name is not None:
+                row.inject_var_name = _normalize_task_inject_var(payload.inject_var_name)
+            elif not (row.inject_var_name or "").strip():
+                row.inject_var_name = "YYB_SERVER"
+            if payload.inject_format is not None:
+                row.inject_format = payload.inject_format
+            if payload.inject_server_prefix is not None:
+                row.inject_server_prefix = payload.inject_server_prefix.strip()
+            if "task_env_overrides" in payload.model_fields_set:
+                row.task_env_overrides = (payload.task_env_overrides or "").strip() or None
+            if "pre_run_command" in payload.model_fields_set:
+                row.pre_run_command = (payload.pre_run_command or "").strip() or None
+            if "post_run_command" in payload.model_fields_set:
+                row.post_run_command = (payload.post_run_command or "").strip() or None
+            if payload.pre_run_fail_abort is not None:
+                row.pre_run_fail_abort = bool(payload.pre_run_fail_abort)
+
         if payload.category is not None:
             row.category = payload.category.strip()
         if payload.name is not None:
             row.name = payload.name.strip()
         if payload.description is not None:
             row.description = payload.description.strip()
-        if payload.bind_type is not None:
-            row.bind_type = payload.bind_type
         if payload.env_name is not None:
             row.env_name = payload.env_name.strip()
-        if "endpoint_id" in payload.model_fields_set:
-            if (
-                payload.endpoint_id is not None
-                and db.get(ServiceEndpoint, payload.endpoint_id) is None
-            ):
-                raise AppError(404, "ENDPOINT_NOT_FOUND", "关联服务端点不存在")
-            row.endpoint_id = payload.endpoint_id
-        if "ql_endpoint_id" in payload.model_fields_set:
-            if payload.ql_endpoint_id is not None:
-                ql_ep = db.get(ServiceEndpoint, payload.ql_endpoint_id)
-                if ql_ep is None or ql_ep.kind != "qinglong":
-                    raise AppError(400, "INVALID_QL_ENDPOINT", "关联青龙节点不存在或类型不是 qinglong")
-            row.ql_endpoint_id = payload.ql_endpoint_id
         if payload.points_cost is not None:
             row.points_cost = payload.points_cost
         if payload.priority_cost is not None:
@@ -169,7 +442,7 @@ def update_activity(
             row.sort_order = payload.sort_order
 
         db.flush()
-        after = AdminActivityItem.model_validate(row).model_dump()
+        after_item = _to_admin_item(row, live_before)
         write_audit_log(
             db,
             admin,
@@ -177,9 +450,9 @@ def update_activity(
             target_type="project",
             target_id=activity_id,
             before_obj=before,
-            after_obj=after,
+            after_obj=after_item.model_dump(),
         )
-        return AdminActivityItem.model_validate(row)
+        return after_item
 
 
 @router.delete(
@@ -196,7 +469,47 @@ def delete_activity(
         row = db.get(Project, activity_id)
         if not row:
             raise AppError(404, "ACTIVITY_NOT_FOUND", "活动不存在")
-        before = AdminActivityItem.model_validate(row).model_dump()
+
+        active_enrollments = int(
+            db.scalar(
+                select(func.count(ProjectEnrollment.id)).where(
+                    ProjectEnrollment.project_id == activity_id,
+                    ProjectEnrollment.status == "enrolled",
+                )
+            )
+            or 0
+        )
+        if active_enrollments > 0:
+            raise AppError(
+                409,
+                "ACTIVITY_HAS_ENROLLMENTS",
+                f"该活动当前有 {active_enrollments} 人报名中，禁止物理删除，请改为「停用」",
+            )
+
+        hist_enrollments = int(
+            db.scalar(
+                select(func.count(ProjectEnrollment.id)).where(
+                    ProjectEnrollment.project_id == activity_id
+                )
+            )
+            or 0
+        )
+        hist_results = int(
+            db.scalar(
+                select(func.count(ActivityResult.id)).where(
+                    ActivityResult.project_id == activity_id
+                )
+            )
+            or 0
+        )
+        if hist_enrollments > 0 or hist_results > 0:
+            raise AppError(
+                409,
+                "ACTIVITY_DELETE_PROTECTED",
+                "该活动已有历史报名或开奖记录，禁止物理删除以保护流水溯源，请改为「停用」",
+            )
+
+        before = _to_admin_item(row, 0).model_dump()
         db.delete(row)
         db.flush()
         write_audit_log(
@@ -209,3 +522,124 @@ def delete_activity(
             after_obj={},
         )
     return ActionMessageResponse(ok=True, message="活动已删除")
+
+
+@router.post(
+    "/activities/{activity_id}/sync-task",
+    response_model=ActionMessageResponse,
+    operation_id="adminSyncActivityTask",
+)
+async def sync_activity_task(
+    activity_id: int,
+    request: Request,
+    admin: User = Depends(require_admin),
+) -> ActionMessageResponse:
+    """Manually push aggregated account variables or task_before/task_after directly to QingLong / Daidai."""
+    http_client = getattr(request.app.state, "http_client", None)
+    ok, msg = await _sync_project_aggregated_to_ql(activity_id, client=http_client)
+    return ActionMessageResponse(ok=ok, message=msg)
+
+
+class ActivityResultImportItem(BaseModel):
+    user_id: int | None = None
+    external_ref: str = Field(default="", max_length=128)
+    prize_name: str = Field(..., min_length=1, max_length=120)
+    reward_points: int = Field(default=0, ge=0)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+    note: str = Field(default="", max_length=255)
+    auto_pay: bool = True
+
+
+class ActivityResultImportRequest(BaseModel):
+    items: list[ActivityResultImportItem] = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/activities/{activity_id}/results", operation_id="adminImportActivityResults")
+def import_activity_results(
+    activity_id: int,
+    payload: ActivityResultImportRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    created = 0
+    skipped = 0
+    paid = 0
+    with atomic_write_tx(db):
+        project = db.get(Project, activity_id)
+        if not project:
+            raise AppError(404, "ACTIVITY_NOT_FOUND", "活动不存在")
+
+        for item in payload.items:
+            idem = item.idempotency_key.strip()
+            exists = db.scalar(
+                select(ActivityResult.id).where(ActivityResult.idempotency_key == idem)
+            )
+            if exists is not None:
+                skipped += 1
+                continue
+
+            target_user_id = item.user_id
+            if target_user_id is None and item.external_ref.strip():
+                acct = db.scalar(
+                    select(UserBoundAccount).where(
+                        UserBoundAccount.external_ref == item.external_ref.strip()
+                    )
+                )
+                if acct:
+                    target_user_id = acct.user_id
+
+            now_ts = utc_iso()
+            status = "pending"
+            paid_at = None
+            if item.auto_pay and target_user_id is not None and item.reward_points > 0:
+                credit_points(
+                    db,
+                    target_user_id,
+                    item.reward_points,
+                    "activity_reward",
+                    ref_id=f"activity_result:{idem}",
+                    operator=admin,
+                    idempotency_key=f"activity_reward:{idem}",
+                    note=f"活动「{project.name}」开奖奖励：{item.prize_name}",
+                )
+                status = "paid"
+                paid_at = now_ts
+                paid += 1
+
+            row = ActivityResult(
+                project_id=activity_id,
+                user_id=target_user_id,
+                external_ref=item.external_ref.strip(),
+                prize_name=item.prize_name.strip(),
+                reward_points=item.reward_points,
+                status=status,
+                idempotency_key=idem,
+                note=item.note.strip(),
+                paid_at=paid_at,
+                created_at=now_ts,
+            )
+            db.add(row)
+            db.flush()
+            created += 1
+
+            if target_user_id is not None:
+                pts_text = f"，已自动发放 {item.reward_points / 100:.2f} PTS" if status == "paid" else ""
+                push_notification(
+                    db,
+                    target_user_id,
+                    kind="activity_result",
+                    title=f"活动开奖：{project.name}",
+                    body=f"恭喜获得「{item.prize_name}」{pts_text}",
+                    ref_id=f"activity:{activity_id}",
+                )
+
+        write_audit_log(
+            db,
+            admin,
+            action="admin.activity.results.import",
+            target_type="project",
+            target_id=activity_id,
+            before_obj={},
+            after_obj={"created": created, "skipped": skipped, "paid": paid},
+        )
+    return {"ok": True, "created": created, "skipped": skipped, "paid": paid}

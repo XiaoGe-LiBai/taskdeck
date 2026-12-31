@@ -33,6 +33,9 @@ def list_products(db: Session = Depends(get_db)) -> AdminProductListResponse:
     )
 
 
+_PROTECTED_PRODUCT_CODES = frozenset({"vip-month", "vip-year", "slot-1"})
+
+
 @router.post(
     "/products",
     response_model=AdminProductItem,
@@ -54,6 +57,7 @@ def create_product(
             name=payload.name.strip(),
             description=payload.description.strip(),
             product_type=payload.product_type,
+            target_vip_level=payload.target_vip_level if payload.product_type == "vip" else 0,
             grant_value=payload.grant_value,
             points_price=payload.points_price,
             badge=payload.badge.strip(),
@@ -110,6 +114,8 @@ def update_product(
             row.description = payload.description.strip()
         if payload.product_type is not None:
             row.product_type = payload.product_type
+        if payload.target_vip_level is not None:
+            row.target_vip_level = payload.target_vip_level if row.product_type == "vip" else 0
         if payload.grant_value is not None:
             row.grant_value = payload.grant_value
         if payload.points_price is not None:
@@ -149,6 +155,21 @@ def delete_product(
         row = db.get(Product, product_id)
         if not row:
             raise AppError(404, "PRODUCT_NOT_FOUND", "商品不存在")
+        if row.code in _PROTECTED_PRODUCT_CODES:
+            raise AppError(
+                409,
+                "PRODUCT_DELETE_PROTECTED",
+                "内置商品禁止物理删除，请改为停用/下架",
+            )
+        has_orders = (
+            db.scalar(select(func.count(Order.id)).where(Order.product_id == product_id)) or 0
+        ) > 0
+        if has_orders:
+            raise AppError(
+                409,
+                "PRODUCT_DELETE_PROTECTED",
+                "该商品已有关联订单，禁止物理删除，请改为停用/下架",
+            )
         before = AdminProductItem.model_validate(row).model_dump()
         db.delete(row)
         db.flush()

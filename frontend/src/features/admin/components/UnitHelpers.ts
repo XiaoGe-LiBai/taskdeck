@@ -20,6 +20,16 @@ export function formatDurationMs(ms: number | null | undefined): string {
   return `${(ms / 1000).toFixed(2)} s`
 }
 
+/** Neutralize spreadsheet formula injection (= + - @ tab CR) for CSV/TSV/TXT cells. */
+export function sanitizeExportCell(raw: string | number | null | undefined): string {
+  const s = String(raw ?? '')
+  if (!s) return ''
+  if (/^[=+\-@\t\r]/.test(s)) {
+    return `'${s}`
+  }
+  return s
+}
+
 export function downloadTextFile(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -32,28 +42,11 @@ export function downloadTextFile(filename: string, content: string): void {
   URL.revokeObjectURL(url)
 }
 
+import { copyText } from '@/lib/clipboard'
+
 export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fall through to legacy textarea copy
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.style.position = 'fixed'
-    textarea.style.opacity = '0'
-    document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return ok
-  } catch {
-    return false
-  }
+  const res = await copyText(text)
+  return res.ok
 }
 
 export function formatJsonSummary(raw: string | null | undefined): string {

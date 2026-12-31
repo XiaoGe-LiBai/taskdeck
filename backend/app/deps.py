@@ -39,6 +39,7 @@ def to_user_profile(user: User, db: Session | None = None) -> UserProfile:
         invite_code=user.invite_code,
         member_no=f"TD-{user.id:05d}",
         last_login_at=user.last_login_at,
+        must_change_password=bool(getattr(user, "must_change_password", False)),
         created_at=user.created_at,
     )
 

@@ -25,7 +25,16 @@ _SESSION_TTL = 1800
 _ep_locks: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
     weakref.WeakValueDictionary()
 )
+_scan_locks: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
 _sessions: dict[int, _YybSession] = {}
+
+SCAN_CHANNEL_MAP_DEFAULT: dict[str, str] = {
+    "yyb": "appstore",
+    "pcmgr": "pcmgr",
+    "gameassist": "gameassist",
+}
 
 
 class YybError(RuntimeError):
@@ -76,6 +85,8 @@ class YybCheckOutcome:
     accounts_count: int | None = None
     qinglong: dict[str, Any] | None = None
     version: dict[str, Any] | None = None
+    scan_settings_supported: bool | None = None
+    active_scan_channel: str | None = None
 
 
 def get_endpoint_lock(endpoint_id: int) -> asyncio.Lock:
@@ -88,6 +99,20 @@ def get_endpoint_lock(endpoint_id: int) -> asyncio.Lock:
     if lock is None:
         lock = asyncio.Lock()
         _ep_locks[key] = lock
+    return lock
+
+
+def get_scan_lock(endpoint_id: int) -> asyncio.Lock:
+    """Separate lock for global /api/scan-settings switches to avoid colliding with _ep_locks."""
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        loop_id = 0
+    key = (loop_id, int(endpoint_id))
+    lock = _scan_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _scan_locks[key] = lock
     return lock
 
 
@@ -565,15 +590,46 @@ async def get_code(
     return dict(data) if isinstance(data, dict) else {}
 
 
+async def get_scan_settings(
+    endpoint_id: int | None = None,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Read YYB Web scan settings (GET /api/scan-settings) when supported by endpoint."""
+    creds = await _load_creds(endpoint_id)
+    data = await _request(creds, "GET", "/api/scan-settings", client=client)
+    return dict(data) if isinstance(data, dict) else {}
+
+
+async def update_scan_settings(
+    endpoint_id: int | None,
+    payload: dict[str, Any],
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Update YYB Web scan settings (PUT /api/scan-settings) when supported by endpoint."""
+    creds = await _load_creds(endpoint_id)
+    data = await _request(
+        creds,
+        "PUT",
+        "/api/scan-settings",
+        json_body=dict(payload),
+        client=client,
+    )
+    return dict(data) if isinstance(data, dict) else {}
+
+
 async def create_qr(
     endpoint_id: int | None = None,
     proxy: dict[str, Any] | None = None,
     *,
+    product: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     creds = await _load_creds(endpoint_id)
     body = dict(proxy or {})
-    body["product"] = "appstore"
+    if product is not None and str(product).strip():
+        body["product"] = str(product).strip()
     data = await _request(
         creds,
         "POST",
@@ -873,8 +929,29 @@ async def check_endpoint(
         except YybError:
             ver_info = None
 
+        scan_supported = False
+        active_scan_channel: str | None = None
+        try:
+            scan_raw = await _request(creds, "GET", "/api/scan-settings", client=client)
+            if isinstance(scan_raw, dict):
+                scan_supported = True
+                raw_ch = (
+                    scan_raw.get("product")
+                    or scan_raw.get("channel")
+                    or scan_raw.get("scan_channel")
+                )
+                if raw_ch is not None and str(raw_ch).strip():
+                    active_scan_channel = str(raw_ch).strip()
+        except YybError:
+            scan_supported = False
+
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
-        msg = f"连接成功（YYB · {accounts_count} 账号 · {latency_ms}ms）"
+        channel_note = ""
+        if scan_supported and active_scan_channel:
+            channel_note = f" · 系统级渠道 {active_scan_channel}"
+        elif not scan_supported:
+            channel_note = " · 透传容器默认渠道"
+        msg = f"连接成功（YYB · {accounts_count} 账号 · {latency_ms}ms{channel_note}）"
         if persist_state:
             await _record_endpoint_state(creds.id, "active", msg)
         return YybCheckOutcome(
@@ -885,6 +962,8 @@ async def check_endpoint(
             accounts_count=accounts_count,
             qinglong=ql_info,
             version=ver_info,
+            scan_settings_supported=scan_supported,
+            active_scan_channel=active_scan_channel,
         )
     except YybError as exc:
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))

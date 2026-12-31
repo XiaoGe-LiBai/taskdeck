@@ -47,6 +47,8 @@ def _verify_signature(db: Session, provider: str, payload: PaymentCallbackPayloa
     "/callback/{provider}",
     response_model=PaymentCallbackResponse,
     operation_id="paymentCallback",
+    deprecated=True,
+    include_in_schema=False,
 )
 def payment_callback(
     payload: PaymentCallbackPayload,

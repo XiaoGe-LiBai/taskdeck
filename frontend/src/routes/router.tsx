@@ -21,8 +21,8 @@ import { LoginView } from '@/features/auth/LoginView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
 import { MeView } from '@/features/me/MeView'
 import { PointsView } from '@/features/points/PointsView'
-import { unwrapOrThrow } from '@/lib/apiClient'
-import { setStoredToken } from '@/lib/auth'
+import { setUnauthorizedHandler, unwrapOrThrow } from '@/lib/apiClient'
+import { broadcastAuthEvent, setStoredToken, subscribeAuthSync } from '@/lib/auth'
 
 function AuthLoadingSkeleton() {
   return (
@@ -60,10 +60,28 @@ function LoginRedirectView() {
   return <AuthLoadingSkeleton />
 }
 
+function getSafeRedirect(searchStr: string): string | null {
+  try {
+    const params = new URLSearchParams(searchStr)
+    const raw = (params.get('redirect') ?? '').trim()
+    if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw === '/login') {
+      return null
+    }
+    return raw
+  } catch {
+    return null
+  }
+}
+
+function isAdminPath(path: string): boolean {
+  return path === '/admin' || path.startsWith('/admin/')
+}
+
 function AuthGateLayout() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
 
   const meQuery = useQuery({
     queryKey: ['me'],
@@ -78,6 +96,26 @@ function AuthGateLayout() {
     staleTime: 30_000,
   })
 
+  useEffect(() => {
+    const clearSessionLocal = () => {
+      setStoredToken(null)
+      qc.setQueryData<UserProfile | null>(['me'], null)
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
+    }
+    setUnauthorizedHandler(clearSessionLocal)
+    const unsubscribe = subscribeAuthSync((type) => {
+      if (type === 'logout') {
+        clearSessionLocal()
+      } else if (type === 'login' || type === 'refresh') {
+        qc.invalidateQueries({ queryKey: ['me'] })
+      }
+    })
+    return () => {
+      setUnauthorizedHandler(null)
+      unsubscribe()
+    }
+  }, [qc])
+
   const handleLogout = async () => {
     try {
       await authLogout()
@@ -85,6 +123,7 @@ function AuthGateLayout() {
       // Ignore logout network failure
     }
     setStoredToken(null)
+    broadcastAuthEvent('logout')
     await qc.cancelQueries()
     qc.setQueryData<UserProfile | null>(['me'], null)
     qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
@@ -98,10 +137,22 @@ function AuthGateLayout() {
     return (
       <LoginView
         onSuccess={(res) => {
+          broadcastAuthEvent('login')
           qc.setQueryData(['me'], res.user)
           qc.invalidateQueries({ queryKey: ['me'] })
-          if (pathname === '/login') {
-            navigate({ to: '/', replace: true })
+          const redirectTarget = getSafeRedirect(searchStr)
+          if (res.user.role === 'admin') {
+            if (redirectTarget) {
+              navigate({ to: redirectTarget as string, replace: true })
+            } else if (pathname === '/login' || pathname === '/') {
+              navigate({ to: '/admin', replace: true })
+            }
+          } else {
+            if (redirectTarget && !isAdminPath(redirectTarget)) {
+              navigate({ to: redirectTarget as string, replace: true })
+            } else if (pathname === '/login' || isAdminPath(pathname)) {
+              navigate({ to: '/', replace: true })
+            }
           }
         }}
       />

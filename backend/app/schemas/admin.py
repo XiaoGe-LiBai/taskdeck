@@ -150,7 +150,7 @@ class CardBatchCreateRequest(BaseModel):
     count: int = Field(..., ge=1, le=500)
     points_value: int = Field(..., ge=1, le=10000000)
     channel_tag: str = Field(default="", max_length=64)
-    prefix: str = Field(default="TD", max_length=12)
+    prefix: str = Field(default="XG", max_length=12)
 
 
 class CardItem(BaseModel):
@@ -164,7 +164,12 @@ class CardItem(BaseModel):
     status: Literal["unused", "used", "void"]
     user_id: int | None = None
     used_at: str | None = None
+    used_user_email: str = ""
+    used_user_nickname: str = ""
+    used_balance_after: int | None = None
     created_by: int | None = None
+    creator_label: str = ""
+    archived_at: str | None = None
     created_at: str
 
 
@@ -174,8 +179,41 @@ class CardBatchCreateResponse(BaseModel):
     count: int
     points_value: int
     channel_tag: str
+    creator_label: str = ""
+    created_at: str = ""
     codes: list[str]
     items: list[CardItem]
+
+
+class CardBatchSummaryItem(BaseModel):
+    batch_id: str
+    points_value: int
+    channel_tag: str
+    total_count: int
+    unused_count: int
+    used_count: int
+    void_count: int
+    archived_count: int
+    creator_label: str = ""
+    created_at: str
+
+
+class CardBatchSummaryResponse(BaseModel):
+    items: list[CardBatchSummaryItem]
+    total: int
+
+
+class CardBulkActionRequest(BaseModel):
+    action: Literal["void", "archive", "unarchive", "delete"]
+    card_ids: list[int] | None = None
+    batch_id: str | None = None
+
+
+class CardBulkActionResponse(BaseModel):
+    ok: bool = True
+    affected: int = 0
+    skipped: int = 0
+    message: str
 
 
 class CardListResponse(BaseModel):
@@ -195,6 +233,7 @@ class AdminProductCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     description: str = Field(default="", max_length=500)
     product_type: Literal["vip", "slot", "membership", "pack"]
+    target_vip_level: int = Field(default=0, ge=0, le=2)
     grant_value: int = Field(..., ge=1)
     points_price: int = Field(..., ge=0)
     badge: str = Field(default="", max_length=32)
@@ -207,6 +246,7 @@ class AdminProductUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=500)
     product_type: Literal["vip", "slot", "membership", "pack"] | None = None
+    target_vip_level: int | None = Field(default=None, ge=0, le=2)
     grant_value: int | None = Field(default=None, ge=1)
     points_price: int | None = Field(default=None, ge=0)
     badge: str | None = Field(default=None, max_length=32)
@@ -222,6 +262,7 @@ class AdminProductItem(BaseModel):
     name: str
     description: str
     product_type: Literal["vip", "slot", "membership", "pack"]
+    target_vip_level: int = 0
     grant_value: int
     points_price: int
     badge: str
@@ -249,18 +290,26 @@ class AdminOrderListResponse(BaseModel):
 
 class AdminActivityCreateRequest(BaseModel):
     project_key: str = Field(..., min_length=1, max_length=128)
-    channel: Literal["yyb", "qinglong", "custom", "xiaocan"] = "qinglong"
+    channel: Literal["yyb", "qinglong"] = "yyb"
     category: str = Field(default="daily", min_length=1, max_length=32)
     name: str = Field(..., min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
-    bind_type: Literal["yyb_qr", "env", "direct"] = "direct"
+    bind_type: Literal["yyb_qr", "env", "config"] = "yyb_qr"
     env_name: str = Field(default="", max_length=128)
     endpoint_id: int | None = None
     ql_endpoint_id: int | None = None
+    ql_sync_mode: Literal["config", "env", "task"] = "config"
+    inject_var_name: str = Field(default="", max_length=128)
+    inject_format: Literal["server_lines", "at", "lines", "comma"] = "at"
+    inject_server_prefix: str = Field(default="", max_length=128)
+    task_env_overrides: str | None = Field(default=None, max_length=2000)
+    pre_run_command: str | None = Field(default=None, max_length=2000)
+    post_run_command: str | None = Field(default=None, max_length=2000)
+    pre_run_fail_abort: bool = True
     points_cost: int = Field(default=0, ge=0)
     priority_cost: int = Field(default=0, ge=0)
     reward_hint: str = Field(default="", max_length=64)
-    schedule_hint: str = Field(default="DAILY", max_length=64)
+    schedule_hint: str = Field(default="", max_length=64)
     min_vip_level: int = Field(default=0, ge=0, le=2)
     deadline_at: str | None = None
     status: Literal["enabled", "disabled"] = "enabled"
@@ -270,14 +319,22 @@ class AdminActivityCreateRequest(BaseModel):
 
 class AdminActivityUpdateRequest(BaseModel):
     project_key: str | None = Field(default=None, min_length=1, max_length=128)
-    channel: Literal["yyb", "qinglong", "custom", "xiaocan"] | None = None
+    channel: Literal["yyb", "qinglong"] | None = None
     category: str | None = Field(default=None, min_length=1, max_length=32)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
-    bind_type: Literal["yyb_qr", "env", "direct"] | None = None
+    bind_type: Literal["yyb_qr", "env", "config"] | None = None
     env_name: str | None = Field(default=None, max_length=128)
     endpoint_id: int | None = None
     ql_endpoint_id: int | None = None
+    ql_sync_mode: Literal["config", "env", "task"] | None = None
+    inject_var_name: str | None = Field(default=None, max_length=128)
+    inject_format: Literal["server_lines", "at", "lines", "comma"] | None = None
+    inject_server_prefix: str | None = Field(default=None, max_length=128)
+    task_env_overrides: str | None = Field(default=None, max_length=2000)
+    pre_run_command: str | None = Field(default=None, max_length=2000)
+    post_run_command: str | None = Field(default=None, max_length=2000)
+    pre_run_fail_abort: bool | None = None
     points_cost: int | None = Field(default=None, ge=0)
     priority_cost: int | None = Field(default=None, ge=0)
     reward_hint: str | None = Field(default=None, max_length=64)
@@ -298,10 +355,18 @@ class AdminActivityItem(BaseModel):
     category: str
     name: str
     description: str
-    bind_type: Literal["yyb_qr", "env", "direct"]
+    bind_type: Literal["yyb_qr", "env", "config"]
     env_name: str
     endpoint_id: int | None = None
     ql_endpoint_id: int | None = None
+    ql_sync_mode: Literal["config", "env", "task"] = "config"
+    inject_var_name: str = ""
+    inject_format: Literal["server_lines", "at", "lines", "comma"] = "at"
+    inject_server_prefix: str = ""
+    task_env_overrides: str | None = None
+    pre_run_command: str | None = None
+    post_run_command: str | None = None
+    pre_run_fail_abort: bool = True
     points_cost: int
     priority_cost: int
     reward_hint: str
@@ -318,6 +383,34 @@ class AdminActivityItem(BaseModel):
 class AdminActivityListResponse(BaseModel):
     items: list[AdminActivityItem]
     total: int
+
+
+class AdminActivityBulkStatusRequest(BaseModel):
+    activity_ids: list[int] = Field(..., min_length=1, max_length=200)
+    status: Literal["enabled", "disabled"]
+
+
+class AdminActivityEnrollmentItem(BaseModel):
+    id: int
+    user_id: int
+    user_email: str
+    user_nickname: str
+    bound_account_id: int | None = None
+    bound_account_label: str = ""
+    bound_account_labels: list[str] = Field(default_factory=list)
+    status: str
+    points_cost: int
+    priority_cost: int
+    priority_weight: int
+    created_at: str
+    updated_at: str
+
+
+class AdminActivityEnrollmentsResponse(BaseModel):
+    activity_id: int
+    activity_name: str
+    enrolled_count: int
+    items: list[AdminActivityEnrollmentItem]
 
 
 # ---------------------------------------------------------------------------
@@ -361,10 +454,14 @@ class SystemSettingsUpdateRequest(BaseModel):
 
 
 class EndpointCreate(BaseModel):
-    kind: Literal["qinglong", "yyb"]
+    kind: Literal["qinglong", "yyb", "daidai"]
     name: str = Field(..., min_length=1, max_length=120)
     base_url: str = Field(..., min_length=1, max_length=512)
     enabled: bool = True
+    default_scan_channel: Literal["yyb", "pcmgr", "gameassist"] = "pcmgr"
+    note: str = Field(default="", max_length=255)
+    sort_order: int = 0
+    is_default: bool = False
     client_id: str | None = None
     client_secret: str | None = None
     username: str | None = None
@@ -376,6 +473,10 @@ class EndpointUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     base_url: str | None = Field(default=None, min_length=1, max_length=512)
     enabled: bool | None = None
+    default_scan_channel: Literal["yyb", "pcmgr", "gameassist"] | None = None
+    note: str | None = Field(default=None, max_length=255)
+    sort_order: int | None = None
+    is_default: bool | None = None
     client_id: str | None = None
     client_secret: str | None = None
     username: str | None = None
@@ -404,12 +505,21 @@ class EndpointOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    kind: Literal["qinglong", "yyb"]
+    kind: Literal["qinglong", "yyb", "daidai"]
     name: str
     base_url: str
     lan_warning: bool
     enabled: bool
     status: Literal["active", "degraded", "standby", "disabled"]
+    default_scan_channel: str = "pcmgr"
+    note: str = ""
+    sort_order: int = 0
+    is_default: bool = False
+    project_ref_count: int = 0
+    bound_account_count: int = 0
+    runtime_job_count: int = 0
+    scan_settings_supported: bool | None = None
+    active_scan_channel: str | None = None
     has_client_id: bool
     client_id_mask: str
     has_client_secret: bool
@@ -436,6 +546,8 @@ class EndpointCheckResponse(BaseModel):
     endpoint: EndpointOut
     latency_ms: int | None = None
     message: str
+    scan_settings_supported: bool | None = None
+    active_scan_channel: str | None = None
 
 
 # ---------------------------------------------------------------------------

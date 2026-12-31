@@ -40,6 +40,8 @@ class User(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    temp_password_expires_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     remark: Mapped[str] = mapped_column(Text, nullable=False, default="")
     last_login_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_login_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -81,10 +83,30 @@ class EmailWhitelist(Base):
     created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
 
 
+class EmailVerificationCode(Base):
+    __tablename__ = "email_verification_codes"
+    __table_args__ = (
+        Index("idx_email_otp_lookup", "email", "purpose", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False, default="register")
+    # HKDF-HMAC-SHA256 hex digest (plaintext 6-digit OTP is NEVER stored)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    used_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_ip: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
+
+
 class PointsTransaction(Base):
     __tablename__ = "points_transactions"
     __table_args__ = (
         Index("idx_tx_user_id", "user_id", "id"),
+        Index("idx_tx_user_created", "user_id", "created_at"),
+        Index("idx_tx_created_at", "created_at"),
         Index("idx_tx_operator_id", "operator_id"),
     )
 
@@ -108,7 +130,9 @@ class PointsTransaction(Base):
 
 class CheckinRecord(Base):
     __tablename__ = "checkin_records"
-    __table_args__ = (UniqueConstraint("user_id", "date", name="uq_checkin_user_date"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "date", "kind", name="uq_checkin_user_date_kind"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
@@ -162,6 +186,7 @@ class Card(Base):
     created_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    archived_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
 
 
@@ -174,6 +199,8 @@ class Product(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # 'vip' | 'slot' | 'membership' | 'pack'
     product_type: Mapped[str] = mapped_column(String(32), nullable=False, default="vip")
+    # For product_type='vip': 1 = PRO, 2 = SUPREME; 0 for non-VIP capacity/packs
+    target_vip_level: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     grant_value: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     points_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     badge: Mapped[str] = mapped_column(String(32), nullable=False, default="")
@@ -238,6 +265,11 @@ class ServiceEndpoint(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # 'active' | 'degraded' | 'standby' | 'disabled'
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="standby")
+    # Default YYB QR scan channel: 'yyb' | 'pcmgr' | 'gameassist'
+    default_scan_channel: Mapped[str] = mapped_column(String(32), nullable=False, default="pcmgr")
+    note: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     client_id_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     client_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     username_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -255,6 +287,7 @@ class UserBoundAccount(Base):
     __tablename__ = "user_bound_accounts"
     __table_args__ = (
         UniqueConstraint("channel", "endpoint_id", "external_ref", name="uq_bound_channel_ep_ref"),
+        Index("uq_bound_channel_global_ref", "channel", "external_ref", unique=True),
         Index("idx_bound_user_id", "user_id"),
     )
 
@@ -270,6 +303,7 @@ class UserBoundAccount(Base):
     # YYB id / uin / openid (never wxid) or QL env ref
     external_ref: Mapped[str] = mapped_column(String(128), nullable=False)
     nickname: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    remark: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     # 'active' | 'expired' | 'disabled'
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     meta_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
@@ -286,21 +320,33 @@ class Project(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     project_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
-    # 'yyb' | 'qinglong' | 'custom' | 'xiaocan'
+    # 'yyb' | 'qinglong'
     channel: Mapped[str] = mapped_column(String(32), nullable=False, default="qinglong")
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="daily")
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # 'yyb_qr' | 'env' | 'direct'
-    bind_type: Mapped[str] = mapped_column(String(32), nullable=False, default="direct")
+    # 'yyb_qr' | 'env' | 'config'
+    bind_type: Mapped[str] = mapped_column(String(32), nullable=False, default="config")
     env_name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     endpoint_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("service_endpoints.id", ondelete="SET NULL"), nullable=True
     )
-    # Optional target QingLong endpoint for automatic config.sh export syncing
+    # Optional target QingLong endpoint for YYB account auto-sync
     ql_endpoint_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("service_endpoints.id", ondelete="SET NULL"), nullable=True
     )
+    # Sync write mode for YYB -> QingLong: 'config' (config.sh) | 'env' (/open/envs) | 'task'
+    ql_sync_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="config")
+    # Structured account injection config for task mode (no shell boilerplate needed)
+    inject_var_name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # 'server_lines' | 'at' | 'lines' | 'comma'
+    inject_format: Mapped[str] = mapped_column(String(32), nullable=False, default="at")
+    inject_server_prefix: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # Optional shell isolation commands & per-task KEY=VALUE env overrides for QingLong task mode
+    task_env_overrides: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pre_run_command: Mapped[str | None] = mapped_column(Text, nullable=True)
+    post_run_command: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pre_run_fail_abort: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     points_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     priority_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reward_hint: Mapped[str] = mapped_column(String(64), nullable=False, default="")
@@ -363,6 +409,14 @@ class QrSession(Base):
         Integer, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
     upstream_session_id: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # Requested vs actually effective YYB QR scan channel
+    scan_channel: Mapped[str] = mapped_column(String(32), nullable=False, default="pcmgr")
+    effective_channel: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # 'settings' | 'param' | 'container_default'
+    channel_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="container_default"
+    )
+    channel_forwarded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'cancelled' | 'failed'
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="waiting")
     external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -400,8 +454,9 @@ class RuntimeJob(Base):
 class JobLog(Base):
     __tablename__ = "job_logs"
     __table_args__ = (
-        Index("idx_job_logs_id", "id"),
         Index("idx_job_logs_job_id", "job_id"),
+        Index("idx_job_logs_key_id", "job_key", "id"),
+        Index("idx_job_logs_created_at", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -420,6 +475,8 @@ class TaskRun(Base):
     __table_args__ = (
         Index("idx_task_runs_job_key", "job_key"),
         Index("idx_task_runs_started_at", "started_at"),
+        Index("idx_task_runs_key_started", "job_key", "started_at"),
+        Index("idx_task_runs_status", "status"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -461,6 +518,48 @@ class AuditLog(Base):
     before_summary: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     after_summary: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     request_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("idx_notifications_user_read", "user_id", "read_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # 'points' | 'activity_result' | 'task_failed' | 'vip_expire' | 'card_redeem' | 'system'
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, default="system")
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ref_id: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    read_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
+
+
+class ActivityResult(Base):
+    __tablename__ = "activity_results"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_activity_results_idem"),
+        Index("idx_activity_results_project", "project_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    external_ref: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    prize_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    reward_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 'pending' | 'paid'
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    note: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    paid_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
 
 

@@ -25,6 +25,9 @@ class DashboardResponse(BaseModel):
     checked_in_today: bool
     streak_days: int
     today_reward: int | None = None
+    surprise_checked_in_today: bool = False
+    surprise_today_reward: int | None = None
+    surprise_pool: list[int] = Field(default_factory=list)
     daily_base_reward: int
     slot_used: int
     slot_effective: int

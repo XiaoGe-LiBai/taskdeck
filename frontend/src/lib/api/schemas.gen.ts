@@ -17,6 +17,20 @@ export const ActionMessageResponseSchema = {
     title: 'ActionMessageResponse'
 } as const;
 
+export const ActivityAccountsUpdateRequestSchema = {
+    properties: {
+        bound_account_ids: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            title: 'Bound Account Ids'
+        }
+    },
+    type: 'object',
+    title: 'ActivityAccountsUpdateRequest'
+} as const;
+
 export const ActivityEnrollRequestSchema = {
     properties: {
         preferences: {
@@ -44,6 +58,20 @@ export const ActivityEnrollRequestSchema = {
                 }
             ],
             title: 'Bound Account Id'
+        },
+        bound_account_ids: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'integer'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Bound Account Ids'
         }
     },
     type: 'object',
@@ -139,7 +167,7 @@ export const ActivityItemSchema = {
         },
         bind_type: {
             type: 'string',
-            enum: ['yyb_qr', 'env', 'direct'],
+            enum: ['yyb_qr', 'env', 'config'],
             title: 'Bind Type'
         },
         env_name: {
@@ -167,6 +195,12 @@ export const ActivityItemSchema = {
                 }
             ],
             title: 'Ql Endpoint Id'
+        },
+        ql_sync_mode: {
+            type: 'string',
+            enum: ['config', 'env', 'task'],
+            title: 'Ql Sync Mode',
+            default: 'config'
         },
         points_cost: {
             type: 'integer',
@@ -245,6 +279,13 @@ export const ActivityItemSchema = {
                 }
             ],
             title: 'Bound Account Id'
+        },
+        selected_bound_account_ids: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            title: 'Selected Bound Account Ids'
         },
         preferences: {
             '$ref': '#/components/schemas/ActivityPreferences'
@@ -330,6 +371,99 @@ export const ActivityPreferencesSchema = {
     title: 'ActivityPreferences'
 } as const;
 
+export const ActivityResultImportItemSchema = {
+    properties: {
+        user_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'User Id'
+        },
+        external_ref: {
+            type: 'string',
+            maxLength: 128,
+            title: 'External Ref',
+            default: ''
+        },
+        prize_name: {
+            type: 'string',
+            maxLength: 120,
+            minLength: 1,
+            title: 'Prize Name'
+        },
+        reward_points: {
+            type: 'integer',
+            minimum: 0,
+            title: 'Reward Points',
+            default: 0
+        },
+        idempotency_key: {
+            type: 'string',
+            maxLength: 128,
+            minLength: 1,
+            title: 'Idempotency Key'
+        },
+        note: {
+            type: 'string',
+            maxLength: 255,
+            title: 'Note',
+            default: ''
+        },
+        auto_pay: {
+            type: 'boolean',
+            title: 'Auto Pay',
+            default: true
+        }
+    },
+    type: 'object',
+    required: ['prize_name', 'idempotency_key'],
+    title: 'ActivityResultImportItem'
+} as const;
+
+export const ActivityResultImportRequestSchema = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/ActivityResultImportItem'
+            },
+            type: 'array',
+            maxItems: 200,
+            minItems: 1,
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: ['items'],
+    title: 'ActivityResultImportRequest'
+} as const;
+
+export const AdminActivityBulkStatusRequestSchema = {
+    properties: {
+        activity_ids: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            maxItems: 200,
+            minItems: 1,
+            title: 'Activity Ids'
+        },
+        status: {
+            type: 'string',
+            enum: ['enabled', 'disabled'],
+            title: 'Status'
+        }
+    },
+    type: 'object',
+    required: ['activity_ids', 'status'],
+    title: 'AdminActivityBulkStatusRequest'
+} as const;
+
 export const AdminActivityCreateRequestSchema = {
     properties: {
         project_key: {
@@ -340,9 +474,9 @@ export const AdminActivityCreateRequestSchema = {
         },
         channel: {
             type: 'string',
-            enum: ['yyb', 'qinglong', 'custom', 'xiaocan'],
+            enum: ['yyb', 'qinglong'],
             title: 'Channel',
-            default: 'qinglong'
+            default: 'yyb'
         },
         category: {
             type: 'string',
@@ -365,9 +499,9 @@ export const AdminActivityCreateRequestSchema = {
         },
         bind_type: {
             type: 'string',
-            enum: ['yyb_qr', 'env', 'direct'],
+            enum: ['yyb_qr', 'env', 'config'],
             title: 'Bind Type',
-            default: 'direct'
+            default: 'yyb_qr'
         },
         env_name: {
             type: 'string',
@@ -397,6 +531,71 @@ export const AdminActivityCreateRequestSchema = {
             ],
             title: 'Ql Endpoint Id'
         },
+        ql_sync_mode: {
+            type: 'string',
+            enum: ['config', 'env', 'task'],
+            title: 'Ql Sync Mode',
+            default: 'config'
+        },
+        inject_var_name: {
+            type: 'string',
+            maxLength: 128,
+            title: 'Inject Var Name',
+            default: ''
+        },
+        inject_format: {
+            type: 'string',
+            enum: ['server_lines', 'at', 'lines', 'comma'],
+            title: 'Inject Format',
+            default: 'at'
+        },
+        inject_server_prefix: {
+            type: 'string',
+            maxLength: 128,
+            title: 'Inject Server Prefix',
+            default: ''
+        },
+        task_env_overrides: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Task Env Overrides'
+        },
+        pre_run_command: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pre Run Command'
+        },
+        post_run_command: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Post Run Command'
+        },
+        pre_run_fail_abort: {
+            type: 'boolean',
+            title: 'Pre Run Fail Abort',
+            default: true
+        },
         points_cost: {
             type: 'integer',
             minimum: 0,
@@ -419,7 +618,7 @@ export const AdminActivityCreateRequestSchema = {
             type: 'string',
             maxLength: 64,
             title: 'Schedule Hint',
-            default: 'DAILY'
+            default: ''
         },
         min_vip_level: {
             type: 'integer',
@@ -461,6 +660,104 @@ export const AdminActivityCreateRequestSchema = {
     title: 'AdminActivityCreateRequest'
 } as const;
 
+export const AdminActivityEnrollmentItemSchema = {
+    properties: {
+        id: {
+            type: 'integer',
+            title: 'Id'
+        },
+        user_id: {
+            type: 'integer',
+            title: 'User Id'
+        },
+        user_email: {
+            type: 'string',
+            title: 'User Email'
+        },
+        user_nickname: {
+            type: 'string',
+            title: 'User Nickname'
+        },
+        bound_account_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Bound Account Id'
+        },
+        bound_account_label: {
+            type: 'string',
+            title: 'Bound Account Label',
+            default: ''
+        },
+        bound_account_labels: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Bound Account Labels'
+        },
+        status: {
+            type: 'string',
+            title: 'Status'
+        },
+        points_cost: {
+            type: 'integer',
+            title: 'Points Cost'
+        },
+        priority_cost: {
+            type: 'integer',
+            title: 'Priority Cost'
+        },
+        priority_weight: {
+            type: 'integer',
+            title: 'Priority Weight'
+        },
+        created_at: {
+            type: 'string',
+            title: 'Created At'
+        },
+        updated_at: {
+            type: 'string',
+            title: 'Updated At'
+        }
+    },
+    type: 'object',
+    required: ['id', 'user_id', 'user_email', 'user_nickname', 'status', 'points_cost', 'priority_cost', 'priority_weight', 'created_at', 'updated_at'],
+    title: 'AdminActivityEnrollmentItem'
+} as const;
+
+export const AdminActivityEnrollmentsResponseSchema = {
+    properties: {
+        activity_id: {
+            type: 'integer',
+            title: 'Activity Id'
+        },
+        activity_name: {
+            type: 'string',
+            title: 'Activity Name'
+        },
+        enrolled_count: {
+            type: 'integer',
+            title: 'Enrolled Count'
+        },
+        items: {
+            items: {
+                '$ref': '#/components/schemas/AdminActivityEnrollmentItem'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: ['activity_id', 'activity_name', 'enrolled_count', 'items'],
+    title: 'AdminActivityEnrollmentsResponse'
+} as const;
+
 export const AdminActivityItemSchema = {
     properties: {
         id: {
@@ -489,7 +786,7 @@ export const AdminActivityItemSchema = {
         },
         bind_type: {
             type: 'string',
-            enum: ['yyb_qr', 'env', 'direct'],
+            enum: ['yyb_qr', 'env', 'config'],
             title: 'Bind Type'
         },
         env_name: {
@@ -517,6 +814,66 @@ export const AdminActivityItemSchema = {
                 }
             ],
             title: 'Ql Endpoint Id'
+        },
+        ql_sync_mode: {
+            type: 'string',
+            enum: ['config', 'env', 'task'],
+            title: 'Ql Sync Mode',
+            default: 'config'
+        },
+        inject_var_name: {
+            type: 'string',
+            title: 'Inject Var Name',
+            default: ''
+        },
+        inject_format: {
+            type: 'string',
+            enum: ['server_lines', 'at', 'lines', 'comma'],
+            title: 'Inject Format',
+            default: 'at'
+        },
+        inject_server_prefix: {
+            type: 'string',
+            title: 'Inject Server Prefix',
+            default: ''
+        },
+        task_env_overrides: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Task Env Overrides'
+        },
+        pre_run_command: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pre Run Command'
+        },
+        post_run_command: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Post Run Command'
+        },
+        pre_run_fail_abort: {
+            type: 'boolean',
+            title: 'Pre Run Fail Abort',
+            default: true
         },
         points_cost: {
             type: 'integer',
@@ -613,7 +970,7 @@ export const AdminActivityUpdateRequestSchema = {
             anyOf: [
                 {
                     type: 'string',
-                    enum: ['yyb', 'qinglong', 'custom', 'xiaocan']
+                    enum: ['yyb', 'qinglong']
                 },
                 {
                     type: 'null'
@@ -663,7 +1020,7 @@ export const AdminActivityUpdateRequestSchema = {
             anyOf: [
                 {
                     type: 'string',
-                    enum: ['yyb_qr', 'env', 'direct']
+                    enum: ['yyb_qr', 'env', 'config']
                 },
                 {
                     type: 'null'
@@ -704,6 +1061,101 @@ export const AdminActivityUpdateRequestSchema = {
                 }
             ],
             title: 'Ql Endpoint Id'
+        },
+        ql_sync_mode: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: ['config', 'env', 'task']
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Ql Sync Mode'
+        },
+        inject_var_name: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 128
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Inject Var Name'
+        },
+        inject_format: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: ['server_lines', 'at', 'lines', 'comma']
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Inject Format'
+        },
+        inject_server_prefix: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 128
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Inject Server Prefix'
+        },
+        task_env_overrides: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Task Env Overrides'
+        },
+        pre_run_command: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pre Run Command'
+        },
+        post_run_command: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Post Run Command'
+        },
+        pre_run_fail_abort: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pre Run Fail Abort'
         },
         points_cost: {
             anyOf: [
@@ -915,6 +1367,13 @@ export const AdminProductCreateRequestSchema = {
             enum: ['vip', 'slot', 'membership', 'pack'],
             title: 'Product Type'
         },
+        target_vip_level: {
+            type: 'integer',
+            maximum: 2,
+            minimum: 0,
+            title: 'Target Vip Level',
+            default: 0
+        },
         grant_value: {
             type: 'integer',
             minimum: 1,
@@ -970,6 +1429,11 @@ export const AdminProductItemSchema = {
             type: 'string',
             enum: ['vip', 'slot', 'membership', 'pack'],
             title: 'Product Type'
+        },
+        target_vip_level: {
+            type: 'integer',
+            title: 'Target Vip Level',
+            default: 0
         },
         grant_value: {
             type: 'integer',
@@ -1072,6 +1536,19 @@ export const AdminProductUpdateRequestSchema = {
                 }
             ],
             title: 'Product Type'
+        },
+        target_vip_level: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 2,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Target Vip Level'
         },
         grant_value: {
             anyOf: [
@@ -1415,6 +1892,26 @@ export const AnnouncementItemSchema = {
     title: 'AnnouncementItem'
 } as const;
 
+export const AnnouncementUpsertRequestSchema = {
+    properties: {
+        title: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title'
+        },
+        content: {
+            type: 'string',
+            maxLength: 2000,
+            title: 'Content',
+            default: ''
+        }
+    },
+    type: 'object',
+    required: ['title'],
+    title: 'AnnouncementUpsertRequest'
+} as const;
+
 export const AuditLogItemSchema = {
     properties: {
         id: {
@@ -1516,10 +2013,20 @@ export const BoundAccountOutSchema = {
             title: 'Endpoint Name',
             default: ''
         },
+        endpoint_status: {
+            type: 'string',
+            title: 'Endpoint Status',
+            default: 'standby'
+        },
         channel: {
             type: 'string',
             enum: ['yyb', 'qinglong'],
             title: 'Channel'
+        },
+        login_channel: {
+            type: 'string',
+            title: 'Login Channel',
+            default: ''
         },
         external_ref: {
             type: 'string',
@@ -1529,10 +2036,52 @@ export const BoundAccountOutSchema = {
             type: 'string',
             title: 'Nickname'
         },
+        remark: {
+            type: 'string',
+            title: 'Remark',
+            default: ''
+        },
+        avatar: {
+            type: 'string',
+            title: 'Avatar',
+            default: ''
+        },
         status: {
             type: 'string',
             enum: ['active', 'expired', 'disabled'],
             title: 'Status'
+        },
+        last_refresh_at: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Last Refresh At'
+        },
+        last_keepalive_message: {
+            type: 'string',
+            title: 'Last Keepalive Message',
+            default: ''
+        },
+        last_keepalive_ok: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Last Keepalive Ok'
+        },
+        enrolled_projects_count: {
+            type: 'integer',
+            title: 'Enrolled Projects Count',
+            default: 0
         },
         meta: {
             additionalProperties: true,
@@ -1577,7 +2126,7 @@ export const CardBatchCreateRequestSchema = {
             type: 'string',
             maxLength: 12,
             title: 'Prefix',
-            default: 'TD'
+            default: 'XG'
         }
     },
     type: 'object',
@@ -1608,6 +2157,16 @@ export const CardBatchCreateResponseSchema = {
             type: 'string',
             title: 'Channel Tag'
         },
+        creator_label: {
+            type: 'string',
+            title: 'Creator Label',
+            default: ''
+        },
+        created_at: {
+            type: 'string',
+            title: 'Created At',
+            default: ''
+        },
         codes: {
             items: {
                 type: 'string'
@@ -1626,6 +2185,139 @@ export const CardBatchCreateResponseSchema = {
     type: 'object',
     required: ['batch_id', 'count', 'points_value', 'channel_tag', 'codes', 'items'],
     title: 'CardBatchCreateResponse'
+} as const;
+
+export const CardBatchSummaryItemSchema = {
+    properties: {
+        batch_id: {
+            type: 'string',
+            title: 'Batch Id'
+        },
+        points_value: {
+            type: 'integer',
+            title: 'Points Value'
+        },
+        channel_tag: {
+            type: 'string',
+            title: 'Channel Tag'
+        },
+        total_count: {
+            type: 'integer',
+            title: 'Total Count'
+        },
+        unused_count: {
+            type: 'integer',
+            title: 'Unused Count'
+        },
+        used_count: {
+            type: 'integer',
+            title: 'Used Count'
+        },
+        void_count: {
+            type: 'integer',
+            title: 'Void Count'
+        },
+        archived_count: {
+            type: 'integer',
+            title: 'Archived Count'
+        },
+        creator_label: {
+            type: 'string',
+            title: 'Creator Label',
+            default: ''
+        },
+        created_at: {
+            type: 'string',
+            title: 'Created At'
+        }
+    },
+    type: 'object',
+    required: ['batch_id', 'points_value', 'channel_tag', 'total_count', 'unused_count', 'used_count', 'void_count', 'archived_count', 'created_at'],
+    title: 'CardBatchSummaryItem'
+} as const;
+
+export const CardBatchSummaryResponseSchema = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/CardBatchSummaryItem'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        total: {
+            type: 'integer',
+            title: 'Total'
+        }
+    },
+    type: 'object',
+    required: ['items', 'total'],
+    title: 'CardBatchSummaryResponse'
+} as const;
+
+export const CardBulkActionRequestSchema = {
+    properties: {
+        action: {
+            type: 'string',
+            enum: ['void', 'archive', 'unarchive', 'delete'],
+            title: 'Action'
+        },
+        card_ids: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'integer'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Card Ids'
+        },
+        batch_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Batch Id'
+        }
+    },
+    type: 'object',
+    required: ['action'],
+    title: 'CardBulkActionRequest'
+} as const;
+
+export const CardBulkActionResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        affected: {
+            type: 'integer',
+            title: 'Affected',
+            default: 0
+        },
+        skipped: {
+            type: 'integer',
+            title: 'Skipped',
+            default: 0
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'CardBulkActionResponse'
 } as const;
 
 export const CardItemSchema = {
@@ -1677,6 +2369,27 @@ export const CardItemSchema = {
             ],
             title: 'Used At'
         },
+        used_user_email: {
+            type: 'string',
+            title: 'Used User Email',
+            default: ''
+        },
+        used_user_nickname: {
+            type: 'string',
+            title: 'Used User Nickname',
+            default: ''
+        },
+        used_balance_after: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Used Balance After'
+        },
         created_by: {
             anyOf: [
                 {
@@ -1687,6 +2400,22 @@ export const CardItemSchema = {
                 }
             ],
             title: 'Created By'
+        },
+        creator_label: {
+            type: 'string',
+            title: 'Creator Label',
+            default: ''
+        },
+        archived_at: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Archived At'
         },
         created_at: {
             type: 'string',
@@ -1723,6 +2452,26 @@ export const CardListResponseSchema = {
     type: 'object',
     required: ['items', 'total', 'page', 'size'],
     title: 'CardListResponse'
+} as const;
+
+export const ChangePasswordRequestSchema = {
+    properties: {
+        current_password: {
+            type: 'string',
+            maxLength: 128,
+            minLength: 1,
+            title: 'Current Password'
+        },
+        new_password: {
+            type: 'string',
+            maxLength: 128,
+            minLength: 8,
+            title: 'New Password'
+        }
+    },
+    type: 'object',
+    required: ['current_password', 'new_password'],
+    title: 'ChangePasswordRequest'
 } as const;
 
 export const CheckinCalendarResponseSchema = {
@@ -1781,6 +2530,43 @@ export const CheckinDayItemSchema = {
             type: 'integer',
             title: 'Reward',
             default: 0
+        },
+        daily_done: {
+            type: 'boolean',
+            title: 'Daily Done',
+            default: false
+        },
+        surprise_done: {
+            type: 'boolean',
+            title: 'Surprise Done',
+            default: false
+        },
+        daily_reward: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Daily Reward'
+        },
+        surprise_reward: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Surprise Reward'
+        },
+        is_today: {
+            type: 'boolean',
+            title: 'Is Today',
+            default: false
         }
     },
     type: 'object',
@@ -1862,6 +2648,29 @@ export const DashboardResponseSchema = {
                 }
             ],
             title: 'Today Reward'
+        },
+        surprise_checked_in_today: {
+            type: 'boolean',
+            title: 'Surprise Checked In Today',
+            default: false
+        },
+        surprise_today_reward: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Surprise Today Reward'
+        },
+        surprise_pool: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            title: 'Surprise Pool'
         },
         daily_base_reward: {
             type: 'integer',
@@ -1982,6 +2791,28 @@ export const EndpointCheckResponseSchema = {
         message: {
             type: 'string',
             title: 'Message'
+        },
+        scan_settings_supported: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Scan Settings Supported'
+        },
+        active_scan_channel: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Active Scan Channel'
         }
     },
     type: 'object',
@@ -1993,7 +2824,7 @@ export const EndpointCreateSchema = {
     properties: {
         kind: {
             type: 'string',
-            enum: ['qinglong', 'yyb'],
+            enum: ['qinglong', 'yyb', 'daidai'],
             title: 'Kind'
         },
         name: {
@@ -2012,6 +2843,28 @@ export const EndpointCreateSchema = {
             type: 'boolean',
             title: 'Enabled',
             default: true
+        },
+        default_scan_channel: {
+            type: 'string',
+            enum: ['yyb', 'pcmgr', 'gameassist'],
+            title: 'Default Scan Channel',
+            default: 'pcmgr'
+        },
+        note: {
+            type: 'string',
+            maxLength: 255,
+            title: 'Note',
+            default: ''
+        },
+        sort_order: {
+            type: 'integer',
+            title: 'Sort Order',
+            default: 0
+        },
+        is_default: {
+            type: 'boolean',
+            title: 'Is Default',
+            default: false
         },
         client_id: {
             anyOf: [
@@ -2101,7 +2954,7 @@ export const EndpointOutSchema = {
         },
         kind: {
             type: 'string',
-            enum: ['qinglong', 'yyb'],
+            enum: ['qinglong', 'yyb', 'daidai'],
             title: 'Kind'
         },
         name: {
@@ -2124,6 +2977,63 @@ export const EndpointOutSchema = {
             type: 'string',
             enum: ['active', 'degraded', 'standby', 'disabled'],
             title: 'Status'
+        },
+        default_scan_channel: {
+            type: 'string',
+            title: 'Default Scan Channel',
+            default: 'pcmgr'
+        },
+        note: {
+            type: 'string',
+            title: 'Note',
+            default: ''
+        },
+        sort_order: {
+            type: 'integer',
+            title: 'Sort Order',
+            default: 0
+        },
+        is_default: {
+            type: 'boolean',
+            title: 'Is Default',
+            default: false
+        },
+        project_ref_count: {
+            type: 'integer',
+            title: 'Project Ref Count',
+            default: 0
+        },
+        bound_account_count: {
+            type: 'integer',
+            title: 'Bound Account Count',
+            default: 0
+        },
+        runtime_job_count: {
+            type: 'integer',
+            title: 'Runtime Job Count',
+            default: 0
+        },
+        scan_settings_supported: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Scan Settings Supported'
+        },
+        active_scan_channel: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Active Scan Channel'
         },
         has_client_id: {
             type: 'boolean',
@@ -2232,6 +3142,52 @@ export const EndpointUpdateSchema = {
                 }
             ],
             title: 'Enabled'
+        },
+        default_scan_channel: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: ['yyb', 'pcmgr', 'gameassist']
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Default Scan Channel'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 255
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Note'
+        },
+        sort_order: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Sort Order'
+        },
+        is_default: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Is Default'
         },
         client_id: {
             anyOf: [
@@ -2849,6 +3805,68 @@ export const MyAccountsResponseSchema = {
     title: 'MyAccountsResponse'
 } as const;
 
+export const NotificationListResponseSchema = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/NotificationOut'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        unread_count: {
+            type: 'integer',
+            title: 'Unread Count'
+        }
+    },
+    type: 'object',
+    required: ['items', 'unread_count'],
+    title: 'NotificationListResponse'
+} as const;
+
+export const NotificationOutSchema = {
+    properties: {
+        id: {
+            type: 'integer',
+            title: 'Id'
+        },
+        kind: {
+            type: 'string',
+            title: 'Kind'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        body: {
+            type: 'string',
+            title: 'Body'
+        },
+        ref_id: {
+            type: 'string',
+            title: 'Ref Id'
+        },
+        read_at: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Read At'
+        },
+        created_at: {
+            type: 'string',
+            title: 'Created At'
+        }
+    },
+    type: 'object',
+    required: ['id', 'kind', 'title', 'body', 'ref_id', 'created_at'],
+    title: 'NotificationOut'
+} as const;
+
 export const OrderOutSchema = {
     properties: {
         id: {
@@ -2928,72 +3946,6 @@ export const OrderOutSchema = {
     title: 'OrderOut'
 } as const;
 
-export const PaymentCallbackPayloadSchema = {
-    properties: {
-        order_no: {
-            type: 'string',
-            maxLength: 64,
-            minLength: 1,
-            title: 'Order No'
-        },
-        external_trade_no: {
-            type: 'string',
-            maxLength: 128,
-            minLength: 1,
-            title: 'External Trade No'
-        },
-        status: {
-            type: 'string',
-            enum: ['paid', 'failed', 'cancelled', 'refunded'],
-            title: 'Status'
-        },
-        amount_cents: {
-            type: 'integer',
-            minimum: 0,
-            title: 'Amount Cents',
-            default: 0
-        },
-        signature: {
-            type: 'string',
-            title: 'Signature',
-            default: ''
-        },
-        raw: {
-            additionalProperties: true,
-            type: 'object',
-            title: 'Raw'
-        }
-    },
-    type: 'object',
-    required: ['order_no', 'external_trade_no', 'status'],
-    title: 'PaymentCallbackPayload'
-} as const;
-
-export const PaymentCallbackResponseSchema = {
-    properties: {
-        ok: {
-            type: 'boolean',
-            title: 'Ok',
-            default: true
-        },
-        order_no: {
-            type: 'string',
-            title: 'Order No'
-        },
-        status: {
-            type: 'string',
-            title: 'Status'
-        },
-        message: {
-            type: 'string',
-            title: 'Message'
-        }
-    },
-    type: 'object',
-    required: ['order_no', 'status', 'message'],
-    title: 'PaymentCallbackResponse'
-} as const;
-
 export const PointsSummaryResponseSchema = {
     properties: {
         balance: {
@@ -3071,6 +4023,29 @@ export const PointsSummaryResponseSchema = {
             ],
             title: 'Today Reward'
         },
+        surprise_checked_in_today: {
+            type: 'boolean',
+            title: 'Surprise Checked In Today',
+            default: false
+        },
+        surprise_today_reward: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Surprise Today Reward'
+        },
+        surprise_pool: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            title: 'Surprise Pool'
+        },
         daily_base_reward: {
             type: 'integer',
             title: 'Daily Base Reward'
@@ -3114,6 +4089,11 @@ export const ProductItemSchema = {
             enum: ['vip', 'slot', 'membership', 'pack'],
             title: 'Product Type'
         },
+        target_vip_level: {
+            type: 'integer',
+            title: 'Target Vip Level',
+            default: 0
+        },
         grant_value: {
             type: 'integer',
             title: 'Grant Value'
@@ -3144,6 +4124,44 @@ export const ProductItemSchema = {
     type: 'object',
     required: ['id', 'code', 'name', 'description', 'product_type', 'grant_value', 'list_price', 'pay_price', 'discounted', 'badge'],
     title: 'ProductItem'
+} as const;
+
+export const PublicAuthConfigResponseSchema = {
+    properties: {
+        invite_code_required: {
+            type: 'boolean',
+            title: 'Invite Code Required',
+            default: false
+        },
+        email_domain_mode: {
+            type: 'string',
+            enum: ['all', 'whitelist', 'blacklist'],
+            title: 'Email Domain Mode',
+            default: 'all'
+        },
+        smtp_configured: {
+            type: 'boolean',
+            title: 'Smtp Configured',
+            default: false
+        },
+        email_otp_enabled: {
+            type: 'boolean',
+            title: 'Email Otp Enabled',
+            default: true
+        },
+        password_min_length: {
+            type: 'integer',
+            title: 'Password Min Length',
+            default: 8
+        },
+        site_name: {
+            type: 'string',
+            title: 'Site Name',
+            default: '托管鸭'
+        }
+    },
+    type: 'object',
+    title: 'PublicAuthConfigResponse'
 } as const;
 
 export const PurchaseRequestSchema = {
@@ -3268,6 +4286,26 @@ export const RedeemResponseSchema = {
     title: 'RedeemResponse'
 } as const;
 
+export const RefreshBoundAccountResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        account: {
+            '$ref': '#/components/schemas/BoundAccountOut'
+        }
+    },
+    type: 'object',
+    required: ['message', 'account'],
+    title: 'RefreshBoundAccountResponse'
+} as const;
+
 export const RefreshRequestSchema = {
     properties: {
         refresh_token: {
@@ -3297,8 +4335,14 @@ export const RegisterRequestSchema = {
         password: {
             type: 'string',
             maxLength: 128,
-            minLength: 6,
+            minLength: 8,
             title: 'Password'
+        },
+        verification_code: {
+            type: 'string',
+            maxLength: 6,
+            minLength: 6,
+            title: 'Verification Code'
         },
         nickname: {
             type: 'string',
@@ -3320,8 +4364,33 @@ export const RegisterRequestSchema = {
         }
     },
     type: 'object',
-    required: ['email', 'password'],
+    required: ['email', 'password', 'verification_code'],
     title: 'RegisterRequest'
+} as const;
+
+export const ResetPasswordRequestSchema = {
+    properties: {
+        email: {
+            type: 'string',
+            format: 'email',
+            title: 'Email'
+        },
+        verification_code: {
+            type: 'string',
+            maxLength: 6,
+            minLength: 6,
+            title: 'Verification Code'
+        },
+        new_password: {
+            type: 'string',
+            maxLength: 128,
+            minLength: 8,
+            title: 'New Password'
+        }
+    },
+    type: 'object',
+    required: ['email', 'verification_code', 'new_password'],
+    title: 'ResetPasswordRequest'
 } as const;
 
 export const RuntimeJobToggleRequestSchema = {
@@ -3340,6 +4409,81 @@ export const RuntimeJobToggleRequestSchema = {
     },
     type: 'object',
     title: 'RuntimeJobToggleRequest'
+} as const;
+
+export const SendEmailOtpRequestSchema = {
+    properties: {
+        email: {
+            type: 'string',
+            format: 'email',
+            title: 'Email'
+        },
+        purpose: {
+            type: 'string',
+            enum: ['register', 'reset_password'],
+            title: 'Purpose',
+            default: 'register'
+        },
+        invite_code: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Invite Code'
+        }
+    },
+    type: 'object',
+    required: ['email'],
+    title: 'SendEmailOtpRequest'
+} as const;
+
+export const SendEmailOtpResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        cooldown_seconds: {
+            type: 'integer',
+            title: 'Cooldown Seconds',
+            default: 60
+        },
+        expires_in_seconds: {
+            type: 'integer',
+            title: 'Expires In Seconds',
+            default: 300
+        },
+        delivery_mode: {
+            type: 'string',
+            enum: ['smtp', 'dev_fallback'],
+            title: 'Delivery Mode',
+            default: 'smtp'
+        },
+        dev_code: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Dev Code'
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'SendEmailOtpResponse'
 } as const;
 
 export const SiteInfoResponseSchema = {
@@ -3388,6 +4532,43 @@ export const SseTicketResponseSchema = {
     type: 'object',
     required: ['ticket'],
     title: 'SseTicketResponse'
+} as const;
+
+export const SyncYybAccountsResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        imported: {
+            type: 'integer',
+            title: 'Imported',
+            default: 0
+        },
+        updated: {
+            type: 'integer',
+            title: 'Updated',
+            default: 0
+        },
+        marked_offline: {
+            type: 'integer',
+            title: 'Marked Offline',
+            default: 0
+        },
+        skipped: {
+            type: 'integer',
+            title: 'Skipped',
+            default: 0
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'SyncYybAccountsResponse'
 } as const;
 
 export const SystemSettingItemSchema = {
@@ -3715,6 +4896,67 @@ export const TransactionListResponseSchema = {
     title: 'TransactionListResponse'
 } as const;
 
+export const UnbindBoundAccountResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        cancelled_enrollments: {
+            type: 'integer',
+            title: 'Cancelled Enrollments',
+            default: 0
+        },
+        ql_sync_summary: {
+            type: 'string',
+            title: 'Ql Sync Summary',
+            default: ''
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'UnbindBoundAccountResponse'
+} as const;
+
+export const UpdateBoundAccountRemarkRequestSchema = {
+    properties: {
+        remark: {
+            type: 'string',
+            maxLength: 100,
+            title: 'Remark',
+            default: ''
+        }
+    },
+    type: 'object',
+    title: 'UpdateBoundAccountRemarkRequest'
+} as const;
+
+export const UpdateBoundAccountRemarkResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message',
+            default: '备注已保存（仅本地备注）'
+        },
+        account: {
+            '$ref': '#/components/schemas/BoundAccountOut'
+        }
+    },
+    type: 'object',
+    required: ['account'],
+    title: 'UpdateBoundAccountRemarkResponse'
+} as const;
+
 export const UserProfileSchema = {
     properties: {
         id: {
@@ -3819,6 +5061,11 @@ export const UserProfileSchema = {
                 }
             ],
             title: 'Last Login At'
+        },
+        must_change_password: {
+            type: 'boolean',
+            title: 'Must Change Password',
+            default: false
         },
         created_at: {
             type: 'string',
@@ -4040,6 +5287,29 @@ export const YybQrStartRequestSchema = {
             ],
             title: 'Project Id'
         },
+        scan_channel: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: ['yyb', 'pcmgr', 'gameassist']
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Scan Channel'
+        },
+        rebind_account_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Rebind Account Id'
+        },
         proxy: {
             anyOf: [
                 {
@@ -4075,6 +5345,32 @@ export const YybQrStartResponseSchema = {
                 }
             ],
             title: 'Project Id'
+        },
+        scan_channel: {
+            type: 'string',
+            enum: ['yyb', 'pcmgr', 'gameassist'],
+            title: 'Scan Channel',
+            default: 'pcmgr'
+        },
+        effective_channel: {
+            type: 'string',
+            title: 'Effective Channel',
+            default: ''
+        },
+        channel_mode: {
+            type: 'string',
+            title: 'Channel Mode',
+            default: 'container_default'
+        },
+        channel_forwarded: {
+            type: 'boolean',
+            title: 'Channel Forwarded',
+            default: false
+        },
+        channel_message: {
+            type: 'string',
+            title: 'Channel Message',
+            default: ''
         },
         status: {
             type: 'string',
@@ -4113,6 +5409,26 @@ export const YybQrStatusResponseSchema = {
             type: 'string',
             enum: ['waiting', 'scanned', 'confirmed', 'expired', 'cancelled', 'failed'],
             title: 'Status'
+        },
+        scan_channel: {
+            type: 'string',
+            title: 'Scan Channel',
+            default: ''
+        },
+        effective_channel: {
+            type: 'string',
+            title: 'Effective Channel',
+            default: ''
+        },
+        channel_mode: {
+            type: 'string',
+            title: 'Channel Mode',
+            default: 'container_default'
+        },
+        channel_forwarded: {
+            type: 'boolean',
+            title: 'Channel Forwarded',
+            default: false
         },
         external_ref: {
             anyOf: [

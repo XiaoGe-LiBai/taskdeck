@@ -1,0 +1,118 @@
+/* Light-theme MagicBento effect layer adapted for TaskDeck v2 (#F4F2EE warm-white baseline) */
+
+.mb-grid {
+  --mb-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --mb-glow-rgb: 24, 24, 27;
+  --mb-glow-alpha: 0.34;
+  --mb-spot-alpha: 0.04;
+  --mb-spot-size: 280px;
+  --mb-border-size: 210px;
+  position: relative;
+}
+
+.mb-card {
+  position: relative;
+  isolation: isolate;
+  /* CRITICAL: allow text selection inside forms, calendars, tables, logs */
+  user-select: text;
+  -webkit-user-select: text;
+  transform: perspective(900px) rotateX(var(--mb-rx, 0deg)) rotateY(var(--mb-ry, 0deg)) translate3d(0, 0, 0) scale(var(--mb-press, 1));
+  transition:
+    box-shadow 240ms var(--mb-spring),
+    border-color 240ms var(--mb-spring);
+}
+
+.mb-grid[data-intro] .mb-card {
+  opacity: 0;
+  transform: perspective(900px) translate3d(0, 14px, 0) scale(0.985);
+}
+
+.mb-grid[data-intro] .mb-card[data-state='in'] {
+  opacity: 1;
+  transform: perspective(900px) rotateX(var(--mb-rx, 0deg)) rotateY(var(--mb-ry, 0deg)) translate3d(0, 0, 0) scale(var(--mb-press, 1));
+  transition:
+    opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--mb-delay, 0ms),
+    transform 460ms var(--mb-spring) var(--mb-delay, 0ms),
+    box-shadow 240ms var(--mb-spring),
+    border-color 240ms var(--mb-spring);
+}
+
+.mb-card__light {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+  background: radial-gradient(
+    var(--mb-spot-size) circle at var(--mb-x, -999px) var(--mb-y, -999px),
+    rgba(var(--mb-glow-rgb), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 1)) 0%,
+    rgba(var(--mb-glow-rgb), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 0.62)) 38%,
+    rgba(var(--mb-glow-rgb), calc(var(--mb-spot-alpha) * var(--mb-hot, 0) * 0.16)) 72%,
+    rgba(var(--mb-glow-rgb), 0) 100%
+  );
+}
+
+.mb-card__border {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+  background:
+    radial-gradient(
+      var(--mb-border-size) circle at var(--mb-x, -999px) var(--mb-y, -999px),
+      rgba(var(--mb-glow-rgb), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 1)) 0%,
+      rgba(var(--mb-glow-rgb), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 0.52)) 42%,
+      rgba(var(--mb-glow-rgb), calc(var(--mb-glow-alpha) * var(--mb-near, 0) * 0.12)) 78%,
+      rgba(var(--mb-glow-rgb), 0) 100%
+    ),
+    radial-gradient(
+      circle at var(--mb-wx, -999px) var(--mb-wy, -999px),
+      rgba(var(--mb-glow-rgb), 0) calc(var(--mb-wr, 0px) - 96px),
+      rgba(var(--mb-glow-rgb), calc(var(--mb-glow-alpha) * var(--mb-wa, 0) * 0.36)) calc(var(--mb-wr, 0px) - 42px),
+      rgba(var(--mb-glow-rgb), calc(var(--mb-glow-alpha) * var(--mb-wa, 0) * 0.85)) calc(var(--mb-wr, 0px) - 10px),
+      rgba(var(--mb-glow-rgb), 0) var(--mb-wr, 0px)
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.mb-card__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: inherit;
+  justify-content: inherit;
+  align-items: inherit;
+  gap: inherit;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .mb-card__light,
+  .mb-card__border {
+    display: none;
+  }
+  .mb-grid[data-intro] .mb-card {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+html[data-theme="dark"] .mb-grid {
+  --mb-glow-rgb: 244, 242, 238;
+  --mb-glow-alpha: 0.24;
+  --mb-spot-alpha: 0.055;
+}

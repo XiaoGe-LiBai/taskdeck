@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { issueSseTicket } from '@/lib/api/sdk.gen'
 import { unwrapOrThrow } from '@/lib/apiClient'
 
@@ -26,6 +26,7 @@ export interface UseEventSourceResult {
   state: SseConnectionState
   retryCount: number
   lastEventId: string | null
+  reconnect: () => void
 }
 
 /**
@@ -47,6 +48,11 @@ export function useEventSource({
   const [state, setState] = useState<SseConnectionState>('idle')
   const [retryCount, setRetryCount] = useState(0)
   const [lastEventId, setLastEventId] = useState<string | null>(initialId)
+  const [reconnectEpoch, setReconnectEpoch] = useState(0)
+  const reconnect = useCallback(() => {
+    setRetryCount(0)
+    setReconnectEpoch((n) => n + 1)
+  }, [])
   const lastEventIdRef = useRef<string | null>(initialId)
   const prevUrlRef = useRef<string | null>(url)
   const connectSeqRef = useRef(0)
@@ -222,7 +228,7 @@ export function useEventSource({
       closeStream()
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [url, enabled, eventNamesKey, maxRetries, retryBaseMs, useTicket])
+  }, [url, enabled, eventNamesKey, maxRetries, retryBaseMs, useTicket, reconnectEpoch])
 
-  return { state, retryCount, lastEventId }
+  return { state, retryCount, lastEventId, reconnect }
 }

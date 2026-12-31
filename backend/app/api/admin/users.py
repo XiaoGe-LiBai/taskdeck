@@ -112,8 +112,13 @@ def reset_user_password(
         if not user:
             raise AppError(404, "USER_NOT_FOUND", "用户不存在")
         before = {"token_version": int(user.token_version or 1)}
+        from datetime import timedelta
+        from app.core.db import utc_iso, utc_now
+
         user.password_hash = pw_hash
         user.token_version = int(user.token_version or 1) + 1
+        user.temp_password_expires_at = utc_iso(utc_now() + timedelta(hours=24))
+        user.must_change_password = True
         db.flush()
         write_audit_log(
             db,
@@ -122,14 +127,18 @@ def reset_user_password(
             target_type="user",
             target_id=user.id,
             before_obj=before,
-            after_obj={"token_version": user.token_version},
+            after_obj={
+                "token_version": user.token_version,
+                "temp_password_expires_at": user.temp_password_expires_at,
+                "must_change_password": True,
+            },
         )
 
     return AdminResetPasswordResponse(
         ok=True,
         user_id=user_id,
         temporary_password=temp_password,
-        message="已重置密码并吊销该用户所有已登录会话",
+        message="已重置临时密码（24 小时内有效，首次登录后请及时改密）并吊销全部旧会话",
     )
 
 
@@ -144,7 +153,17 @@ def adjust_user_points(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AdminAdjustPointsResponse:
+    clean_note = payload.note.strip()
+    if abs(int(payload.delta)) >= 10000 and len(clean_note) < 2:
+        raise AppError(
+            400,
+            "LARGE_ADJUST_NOTE_REQUIRED",
+            "大额积分调整（>= 100.00 PTS）必须填写至少 2 个字的备注说明",
+        )
+
     with atomic_write_tx(db):
+        from app.api.notifications import push_notification
+
         user = db.get(User, user_id)
         if not user:
             raise AppError(404, "USER_NOT_FOUND", "用户不存在")
@@ -154,7 +173,17 @@ def adjust_user_points(
             user_id,
             payload.delta,
             operator=admin,
-            note=payload.note.strip(),
+            note=clean_note,
+        )
+        sign = "+" if payload.delta >= 0 else ""
+        push_notification(
+            db,
+            user_id,
+            kind="points",
+            title="积分账户变动",
+            body=f"管理员调整积分 {sign}{payload.delta / 100:.2f} PTS（余额 {tx.balance_after / 100:.2f} PTS）"
+            + (f"：{clean_note}" if clean_note else ""),
+            ref_id=f"tx:{tx.id}",
         )
         write_audit_log(
             db,

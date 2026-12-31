@@ -20,7 +20,7 @@ from app.core import db as core_db
 from app.core.config import get_settings
 from app.core.errors import ErrorResponse, RequestIDMiddleware, register_error_handlers
 from app.core.scheduler import start_scheduler, stop_scheduler
-from app.core.security import SecurityHeadersMiddleware
+from app.core.security import CsrfOriginMiddleware, SecurityHeadersMiddleware
 from app.schemas.sse import (
     SseLogEvent,
     SseNotificationEvent,
@@ -113,6 +113,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(CsrfOriginMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     # RequestIDMiddleware added last so it is outermost across CORS, SecurityHeaders & error paths.
     app.add_middleware(RequestIDMiddleware)

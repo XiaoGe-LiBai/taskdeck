@@ -15,6 +15,7 @@ from app.core.config import get_settings
 
 ENDPOINT_FERNET_INFO = b"taskdeck-endpoint-fernet-v1"
 CARD_HMAC_INFO = b"taskdeck-card-hmac-v1"
+EMAIL_OTP_HMAC_INFO = b"taskdeck-email-otp-v1"
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,10 @@ def get_endpoint_fernet(secret_key: str | None = None) -> Fernet:
 
 def get_card_hmac_key(secret_key: str | None = None) -> bytes:
     return _derive_subkey(_resolve_master_secret(secret_key), CARD_HMAC_INFO)
+
+
+def get_email_otp_hmac_key(secret_key: str | None = None) -> bytes:
+    return _derive_subkey(_resolve_master_secret(secret_key), EMAIL_OTP_HMAC_INFO)
 
 
 def encrypt_secret(plaintext: str | None, *, secret_key: str | None = None) -> str | None:

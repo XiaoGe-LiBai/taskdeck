@@ -7,6 +7,8 @@ services:
       dockerfile: backend/Dockerfile
     container_name: taskdeck-v2
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.5"
     ports:
       # Bound to localhost by default for reverse-proxying via host Nginx (see deploy/nginx-sse.conf).
       # If exposing directly without a reverse proxy (e.g. "13002:8100"), also set:
@@ -65,7 +67,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8100/api/health', timeout=3); sys.exit(0 if r.status == 200 else 1)",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8100/api/ready', timeout=3); sys.exit(0 if r.status == 200 else 1)",
         ]
       interval: 30s
       timeout: 5s

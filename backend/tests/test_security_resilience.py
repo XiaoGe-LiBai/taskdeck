@@ -335,7 +335,11 @@ def test_health_and_site_info_with_degraded_standby_disabled_endpoints(
     assert h1.json()["database"] == "sqlite-wal"
     s1 = client.get("/api/site-info")
     assert s1.status_code == 200
-    assert s1.json()["integrations"] == {"qinglong": "STANDBY", "yyb": "STANDBY"}
+    assert s1.json()["integrations"] == {
+        "qinglong": "STANDBY",
+        "daidai": "STANDBY",
+        "yyb": "STANDBY",
+    }
 
     # Create disabled QL and degraded YYB endpoints -> /api/health STILL 200
     ep_ql = client.post(
@@ -372,7 +376,11 @@ def test_health_and_site_info_with_degraded_standby_disabled_endpoints(
 
     s2 = client.get("/api/site-info")
     assert s2.status_code == 200
-    assert s2.json()["integrations"] == {"qinglong": "DISABLED", "yyb": "DEGRADED"}
+    assert s2.json()["integrations"] == {
+        "qinglong": "DISABLED",
+        "daidai": "STANDBY",
+        "yyb": "DEGRADED",
+    }
     assert ep_ql["status"] == "disabled"
 
 
@@ -472,7 +480,7 @@ def test_admin_settings_bool_rejection_range_validation_and_audit(client: TestCl
         {"settings": {"vip1_pay_bps": 10001}},
         {"settings": {"vip1_signin_mult": 0.5}},
         {"settings": {"vip2_signin_mult": 11.0}},
-        {"settings": {"checkin_surprise_pool": [-10, 50]}},
+        {"settings": {"checkin_streak_bonuses": [-10, 50]}},
         {"settings": {"checkin_surprise_pool": []}},
         {"settings": {"vip1_days": 0}},
     ):

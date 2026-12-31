@@ -17,7 +17,11 @@ def test_v2_end_to_end_smoke_flow(client: TestClient) -> None:
 
     site = client.get("/api/site-info")
     assert site.status_code == 200
-    assert site.json()["integrations"] == {"qinglong": "STANDBY", "yyb": "STANDBY"}
+    assert site.json()["integrations"] == {
+        "qinglong": "STANDBY",
+        "daidai": "STANDBY",
+        "yyb": "STANDBY",
+    }
 
     openapi = client.get("/openapi.json")
     assert openapi.status_code == 200
@@ -66,7 +70,23 @@ def test_v2_end_to_end_smoke_flow(client: TestClient) -> None:
     assert redeem.status_code == 200
     assert redeem.json()["balance"] == 600
 
-    # 5. Activities list -> enroll -> preferences -> cancel/refund
+    # 5. Create a real paid activity (no demo seed projects) -> enroll -> preferences -> cancel/refund
+    created_act = client.post(
+        "/api/admin/activities",
+        headers=admin_hdrs,
+        json={
+            "project_key": "smoke:paid-act",
+            "channel": "yyb",
+            "category": "snipe",
+            "name": "Smoke Paid Activity",
+            "description": "Created explicitly by smoke test",
+            "bind_type": "yyb_qr",
+            "points_cost": 100,
+            "priority_cost": 50,
+            "status": "enabled",
+        },
+    )
+    assert created_act.status_code == 201
     acts = client.get("/api/activities", headers=user_hdrs)
     assert acts.status_code == 200
     paid_act = next(a for a in acts.json()["items"] if a["points_cost"] > 0)
@@ -80,19 +100,13 @@ def test_v2_end_to_end_smoke_flow(client: TestClient) -> None:
     assert enroll.json()["enrolled"] is True
     assert enroll.json()["paid_points"] == paid_act["points_cost"]
 
+    # Deprecated preferences endpoint removed (P-09) -> must return 404/405
     pref = client.put(
         f"/api/activities/{paid_act['id']}/preferences",
         headers=user_hdrs,
-        json={
-            "auto_retry": True,
-            "notify_on_hit": True,
-            "max_budget_yuan": 40,
-            "preferred_window": "12:00",
-            "remark": "smoke",
-        },
+        json={"preferred_window": "12:00"},
     )
-    assert pref.status_code == 200
-    assert pref.json()["preferences"]["preferred_window"] == "12:00"
+    assert pref.status_code in (404, 405)
 
     cancel = client.post(f"/api/activities/{paid_act['id']}/cancel", headers=user_hdrs)
     assert cancel.status_code == 200
@@ -100,12 +114,12 @@ def test_v2_end_to_end_smoke_flow(client: TestClient) -> None:
     assert cancel.json()["refunded"] == paid_act["points_cost"]
     assert cancel.json()["balance"] == 600
 
-    # 6. Me accounts (new user starts with slot_total=0 -> can_bind_more=False until buying slot-1)
+    # 6. Me accounts (new user starts with default_user_slots=2 -> buying slot-1 yields 3)
     me_accts = client.get("/api/me/accounts", headers=user_hdrs)
     assert me_accts.status_code == 200
     assert me_accts.json()["slot_used"] == 0
-    assert me_accts.json()["slot_total"] == 0
-    assert me_accts.json()["can_bind_more"] is False
+    assert me_accts.json()["slot_total"] == 2
+    assert me_accts.json()["can_bind_more"] is True
 
     adj = client.post(
         f"/api/admin/users/{user_body['user']['id']}/adjust-points",
@@ -122,8 +136,8 @@ def test_v2_end_to_end_smoke_flow(client: TestClient) -> None:
     assert buy_slot.status_code == 200
     me_accts_after = client.get("/api/me/accounts", headers=user_hdrs)
     assert me_accts_after.status_code == 200
-    assert me_accts_after.json()["slot_total"] == 1
-    assert me_accts_after.json()["slot_effective"] == 1
+    assert me_accts_after.json()["slot_total"] == 3
+    assert me_accts_after.json()["slot_effective"] == 3
     assert me_accts_after.json()["can_bind_more"] is True
 
     # 7. Admin runtime jobs, manual trigger, runs, logs & audit logs

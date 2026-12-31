@@ -14,11 +14,13 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import db as core_db  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.core.ratelimit import login_rate_limiter  # noqa: E402
+from app.core.ratelimit import card_redeem_rate_limiter, login_rate_limiter, otp_rate_limiter  # noqa: E402
 from app.core.scheduler import stop_scheduler  # noqa: E402
 from app.core.security import sse_ticket_manager  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.models import EmailVerificationCode  # noqa: E402
 from app.services import qinglong_async, yyb_async  # noqa: E402
+from app.services.email_otp import hash_otp_code, otp_expiry_iso  # noqa: E402
 from app.services.events import event_bus  # noqa: E402
 
 ADMIN_EMAIL = "admin@test.local"
@@ -30,6 +32,8 @@ def reset_runtime_singletons() -> None:
     """Clear in-memory caches, rate limiters, SSE tickets, event bus, and upstream sessions."""
     stop_scheduler()
     login_rate_limiter.clear_all()
+    otp_rate_limiter.clear_all()
+    card_redeem_rate_limiter.clear_all()
     sse_ticket_manager.clear_all()
     qinglong_async._openapi_tokens.clear()
     qinglong_async._web_tokens.clear()
@@ -110,6 +114,24 @@ def login_admin(client: TestClient) -> tuple[dict[str, Any], dict[str, str]]:
     return login_user(client, ADMIN_EMAIL, ADMIN_PASSWORD)
 
 
+def seed_email_otp(email: str, code: str = "123456", *, purpose: str = "register") -> str:
+    clean_email = email.strip().lower()
+    with core_db.SessionLocal() as db, core_db.atomic_write_tx(db):
+        db.add(
+            EmailVerificationCode(
+                email=clean_email,
+                purpose=purpose,
+                code_hash=hash_otp_code(clean_email, code, purpose=purpose),
+                expires_at=otp_expiry_iso(300),
+                used_at=None,
+                attempts=0,
+                created_ip="127.0.0.1",
+                created_at=core_db.utc_iso(),
+            )
+        )
+    return code
+
+
 def create_invite_and_register(
     client: TestClient,
     admin_hdrs: dict[str, str],
@@ -129,12 +151,14 @@ def create_invite_and_register(
     )
     assert inv_res.status_code == 201, f"Create invite failed: {inv_res.text}"
     invite_code = inv_res.json()["code"]
+    otp_code = seed_email_otp(email)
 
     reg_res = client.post(
         "/api/auth/register",
         json={
             "email": email,
             "password": password,
+            "verification_code": otp_code,
             "nickname": nickname or email.split("@", 1)[0],
             "invite_code": invite_code,
         },

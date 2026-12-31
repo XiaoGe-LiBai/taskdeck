@@ -1,10 +1,15 @@
 import { Slot } from '@radix-ui/react-slot'
 import { type VariantProps, cva } from 'class-variance-authority'
 import * as React from 'react'
+import {
+  SPARK_COLORS_DARK,
+  SPARK_COLORS_LIGHT,
+  triggerClickSpark,
+} from '@/components/animations/ClickSpark'
 import { cn } from '@/lib/utils'
 
 const pillButtonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-pill/20 disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-pill/25 focus-visible:ring-offset-1 active:scale-[0.98] transition-[transform,background-color,border-color,box-shadow,filter] duration-200 disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none',
   {
     variants: {
       variant: {
@@ -33,12 +38,38 @@ export interface PillButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof pillButtonVariants> {
   asChild?: boolean
+  spark?: boolean
 }
 
 export const PillButton = React.forwardRef<HTMLButtonElement, PillButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, spark, onClick, ...props }, ref) => {
     const Comp = asChild ? Slot : 'button'
-    return <Comp className={cn(pillButtonVariants({ variant, size, className }))} ref={ref} {...props} />
+    const enableSpark = spark ?? (variant !== 'ghost' && !props.disabled)
+    const handleClick: React.MouseEventHandler<HTMLButtonElement> = (ev) => {
+      if (enableSpark && !props.disabled) {
+        const el = ev.currentTarget
+        const isDarkSurface =
+          Boolean(el.closest('.pass-card, [data-spark-theme="dark"]')) ||
+          (typeof document !== 'undefined' &&
+            document.documentElement.getAttribute('data-theme') === 'dark')
+        const rect = el.getBoundingClientRect()
+        const isKeyboard = ev.detail === 0
+        triggerClickSpark(
+          isKeyboard ? rect.left + rect.width / 2 : ev.clientX,
+          isKeyboard ? rect.top + rect.height / 2 : ev.clientY,
+          { colors: isDarkSurface ? SPARK_COLORS_DARK : SPARK_COLORS_LIGHT },
+        )
+      }
+      onClick?.(ev)
+    }
+    return (
+      <Comp
+        className={cn(pillButtonVariants({ variant, size, className }))}
+        ref={ref}
+        onClick={handleClick}
+        {...props}
+      />
+    )
   },
 )
 PillButton.displayName = 'PillButton'

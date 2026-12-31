@@ -6,31 +6,63 @@ import {
   Copy,
   KeyRound,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Shield,
   Smartphone,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react'
-import { useState } from 'react'
-import type { UserProfile } from '@/lib/api/types.gen'
-import { authLogoutAll, authMe, listMyAccounts, unbindMyAccount } from '@/lib/api/sdk.gen'
+import { useRef, useState } from 'react'
+import type { BoundAccountOut, UserProfile } from '@/lib/api/types.gen'
+import {
+  authLogoutAll,
+  authMe,
+  listMyAccounts,
+  refreshMyAccount,
+  syncMyYybAccounts,
+  unbindMyAccount,
+} from '@/lib/api/sdk.gen'
 import { MembershipPassCard } from '@/components/bento/MembershipPassCard'
 import { useToast } from '@/components/Toast'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardHeaderMeta, EmptyState } from '@/components/ui/Card'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
+import {
+  formatScanChannelLabel,
+  YybQrBindModal,
+  type YybScanChannel,
+} from '@/components/yyb/YybQrBindModal'
 import { unwrapOrThrow } from '@/lib/apiClient'
-import { setStoredToken } from '@/lib/auth'
+import { getStoredToken, setStoredToken } from '@/lib/auth'
+import { copyText } from '@/lib/clipboard'
 import { cn, formatTimeShort } from '@/lib/utils'
+
+function accountStatusMeta(status: BoundAccountOut['status'], endpointStatus?: string) {
+  if (endpointStatus === 'standby') return { label: 'STANDBY', tone: 'neutral' as const }
+  if (status === 'active') return { label: '在线', tone: 'sage' as const }
+  if (status === 'expired') return { label: '掉线 / 待刷新', tone: 'amber' as const }
+  return { label: '已停用', tone: 'rose' as const }
+}
+
+function normalizeScanChannel(ch?: string | null): YybScanChannel {
+  const k = (ch || '').trim().toLowerCase()
+  if (k === 'yyb' || k === 'appstore') return 'yyb'
+  if (k === 'gameassist') return 'gameassist'
+  return 'pcmgr'
+}
 
 export function MeView() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { push } = useToast()
   const [copiedInvite, setCopiedInvite] = useState(false)
+  const [qrModalOpen, setQrModalOpen] = useState(false)
+  const [rebindTarget, setRebindTarget] = useState<BoundAccountOut | null>(null)
+  const [refreshingId, setRefreshingId] = useState<number | null>(null)
 
   const meQuery = useQuery({
     queryKey: ['me'],
@@ -42,6 +74,33 @@ export function MeView() {
     queryFn: async () => unwrapOrThrow(await listMyAccounts()),
   })
 
+  const syncMutation = useMutation({
+    mutationFn: async () => unwrapOrThrow(await syncMyYybAccounts()),
+    onSuccess: (res) => {
+      push(res.message, 'sage')
+      qc.invalidateQueries({ queryKey: ['my-accounts'] })
+      qc.invalidateQueries({ queryKey: ['me'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'inactive' })
+    },
+    onError: (err: Error) => push(err.message, 'rose'),
+  })
+
+  const refreshMutation = useMutation({
+    mutationFn: async (accountId: number) => {
+      setRefreshingId(accountId)
+      return unwrapOrThrow(await refreshMyAccount({ path: { account_id: accountId } }))
+    },
+    onSuccess: (res) => {
+      push(res.message, 'sage')
+      qc.invalidateQueries({ queryKey: ['my-accounts'] })
+    },
+    onError: (err: Error) => {
+      push(err.message, 'rose')
+      qc.invalidateQueries({ queryKey: ['my-accounts'] })
+    },
+    onSettled: () => setRefreshingId(null),
+  })
+
   const unbindMutation = useMutation({
     mutationFn: async (accountId: number) =>
       unwrapOrThrow(await unbindMyAccount({ path: { account_id: accountId } })),
@@ -49,11 +108,32 @@ export function MeView() {
       push(res.message, 'sage')
       qc.invalidateQueries({ queryKey: ['my-accounts'] })
       qc.invalidateQueries({ queryKey: ['me'] })
+      qc.invalidateQueries({ queryKey: ['activities'] })
       qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'inactive' })
-      qc.invalidateQueries({ queryKey: ['activities'], refetchType: 'inactive' })
     },
     onError: (err: Error) => push(err.message, 'rose'),
   })
+
+  const openBindNew = () => {
+    setRebindTarget(null)
+    setQrModalOpen(true)
+  }
+
+  const openRebind = (acc: BoundAccountOut) => {
+    setRebindTarget(acc)
+    setQrModalOpen(true)
+  }
+
+  const handleUnbind = (acc: BoundAccountOut) => {
+    const enrolled = acc.enrolled_projects_count ?? 0
+    const hint =
+      enrolled > 0
+        ? `确认解绑「${acc.nickname || acc.external_ref}」？将释放 1 个车位，并同步取消关联的 ${enrolled} 个活动及青龙 config.sh 记录。`
+        : `确认解绑「${acc.nickname || acc.external_ref}」并释放 1 个车位？`
+    if (window.confirm(hint)) {
+      unbindMutation.mutate(acc.id)
+    }
+  }
 
   const logoutAllMutation = useMutation({
     mutationFn: async () => unwrapOrThrow(await authLogoutAll()),
@@ -67,13 +147,81 @@ export function MeView() {
     onError: (err: Error) => push(err.message, 'rose'),
   })
 
+  const inviteCodeRef = useRef<HTMLDivElement | null>(null)
+  const [editingRemarkId, setEditingRemarkId] = useState<number | null>(null)
+  const [remarkDraft, setRemarkDraft] = useState('')
+
+  const remarkMutation = useMutation({
+    mutationFn: async ({ accountId, remark }: { accountId: number; remark: string }) => {
+      const token = getStoredToken()
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers.Authorization = `Bearer ${token}`
+      const resp = await fetch(`/api/me/bound-accounts/${accountId}/remark`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ remark }),
+      })
+      const data = (await resp.json().catch(() => null)) as
+        | { ok?: boolean; message?: string; account?: BoundAccountOut }
+        | null
+      if (!resp.ok) {
+        throw new Error(data?.message || `保存备注失败 (${resp.status})`)
+      }
+      return data
+    },
+    onSuccess: (res) => {
+      setEditingRemarkId(null)
+      setRemarkDraft('')
+      push(res?.message || '备注已保存（仅本地备注）', 'sage')
+      void qc.invalidateQueries({ queryKey: ['my-accounts'] })
+    },
+    onError: (err: Error) => push(err.message, 'rose'),
+  })
+
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [curPwd, setCurPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [confirmPwd, setConfirmPwd] = useState('')
+
+  const changePwdMutation = useMutation({
+    mutationFn: async () => {
+      if (!curPwd) throw new Error('请输入当前密码')
+      if (newPwd.length < 8) throw new Error('新密码至少 8 位')
+      if (newPwd !== confirmPwd) throw new Error('两次输入的新密码不一致')
+      const token = getStoredToken()
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (token) headers.Authorization = `Bearer ${token}`
+      const resp = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ current_password: curPwd, new_password: newPwd }),
+      })
+      const data = (await resp.json().catch(() => null)) as { message?: string } | null
+      if (!resp.ok) throw new Error(data?.message || `修改失败 (${resp.status})`)
+      return data
+    },
+    onSuccess: (res) => {
+      setCurPwd('')
+      setNewPwd('')
+      setConfirmPwd('')
+      setPwdOpen(false)
+      push(res?.message || '密码已更新', 'sage')
+    },
+    onError: (err: Error) => push(err.message, 'rose'),
+  })
+
   const handleCopyInvite = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code)
+    if (!code) return
+    const res = await copyText(code, inviteCodeRef.current)
+    if (res.ok) {
       setCopiedInvite(true)
       push('已复制个人邀请码', 'sage')
       window.setTimeout(() => setCopiedInvite(false), 1800)
-    } catch {
+    } else if (res.method === 'selected') {
+      push('已选中，请按 Ctrl+C', 'amber')
+    } else {
       push('复制失败，请手动选中复制', 'amber')
     }
   }
@@ -150,10 +298,54 @@ export function MeView() {
             />
 
             <div className="mt-4 rounded-2xl border border-line bg-bg/65 px-4 py-3 text-xs leading-relaxed text-ink-muted">
-              <div className="font-medium text-ink">密码管理说明</div>
-              <p className="mt-1">
-                当前版本不开放自助修改密码；如遗忘密码或需要重置，请联系管理员在运营后台生成一次性随机临时密码，重置后旧会话将自动失效。
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-ink">密码管理</span>
+                <button
+                  type="button"
+                  onClick={() => setPwdOpen((v) => !v)}
+                  className="text-[11px] font-medium text-ink underline-offset-2 hover:underline cursor-pointer"
+                >
+                  {pwdOpen ? '收起' : '修改密码'}
+                </button>
+              </div>
+              {pwdOpen ? (
+                <div className="mt-3 space-y-2.5">
+                  <input
+                    type="password"
+                    value={curPwd}
+                    onChange={(e) => setCurPwd(e.target.value)}
+                    placeholder="当前密码"
+                    className="h-9 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs text-ink outline-none focus:border-pill/40"
+                  />
+                  <input
+                    type="password"
+                    value={newPwd}
+                    onChange={(e) => setNewPwd(e.target.value)}
+                    placeholder="新密码（至少 8 位）"
+                    className="h-9 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs text-ink outline-none focus:border-pill/40"
+                  />
+                  <input
+                    type="password"
+                    value={confirmPwd}
+                    onChange={(e) => setConfirmPwd(e.target.value)}
+                    placeholder="确认新密码"
+                    className="h-9 w-full rounded-xl border border-line-strong bg-surface px-3 text-xs text-ink outline-none focus:border-pill/40"
+                  />
+                  <div className="flex justify-end">
+                    <PillButton
+                      size="sm"
+                      disabled={changePwdMutation.isPending}
+                      onClick={() => changePwdMutation.mutate()}
+                    >
+                      {changePwdMutation.isPending ? '保存中…' : '保存新密码'}
+                    </PillButton>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-1">
+                  支持自助修改登录密码（修改后其他设备自动下线）；如遗忘密码请联系管理员重置临时密码。
+                </p>
+              )}
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -211,24 +403,26 @@ export function MeView() {
               </div>
             </div>
 
-            <div className="mt-4 rounded-2xl border border-line bg-white/80 p-4">
+            <div className="mt-4 rounded-2xl border border-line bg-surface-soft p-4">
               <div className="flex items-center justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <MonoLabel className="text-[10px]">PERSONAL INVITE CODE</MonoLabel>
-                  <div className="mt-1 font-mono text-base font-semibold tracking-wider text-ink">
+                  <div
+                    ref={inviteCodeRef}
+                    className="mt-1 select-text truncate font-mono text-base font-semibold tracking-wider text-ink"
+                  >
                     {user.invite_code || '暂未分配专属邀请码'}
                   </div>
                 </div>
-                {user.invite_code && (
-                  <PillButton
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => handleCopyInvite(user.invite_code!)}
-                  >
-                    {copiedInvite ? <Check className="size-3.5 text-sage" /> : <Copy className="size-3.5" />}
-                    {copiedInvite ? '已复制' : '复制'}
-                  </PillButton>
-                )}
+                <PillButton
+                  size="sm"
+                  variant="secondary"
+                  disabled={!user.invite_code}
+                  onClick={() => user.invite_code && handleCopyInvite(user.invite_code)}
+                >
+                  {copiedInvite ? <Check className="size-3.5 text-sage" /> : <Copy className="size-3.5" />}
+                  {copiedInvite ? '已复制' : '复制'}
+                </PillButton>
               </div>
             </div>
           </div>
@@ -247,11 +441,11 @@ export function MeView() {
         </Card>
       </div>
 
-      {/* Bound Accounts & Slot Counter */}
+      {/* YYB Account & Container Hosting Card */}
       <Card>
         <CardHeaderMeta
-          eyebrow={`BOUND ACCOUNTS · ${slotUsed}/${slotEffective} SLOTS`}
-          title="已绑定外部账号与车位占用"
+          eyebrow={`YYB ACCOUNTS · ${slotUsed}/${slotEffective} SLOTS`}
+          title="应用宝账号与容器托管"
           right={
             <div className="flex items-center gap-2">
               {overLimit ? (
@@ -263,14 +457,24 @@ export function MeView() {
                   {accData?.can_bind_more ? '可新增绑定' : '车位已满'}
                 </Badge>
               )}
+              {user.role === 'admin' && (
+                <PillButton
+                  size="sm"
+                  variant="secondary"
+                  disabled={syncMutation.isPending}
+                  onClick={() => syncMutation.mutate()}
+                >
+                  <RefreshCw className={cn('size-3.5', syncMutation.isPending && 'animate-spin')} />
+                  容器同步
+                </PillButton>
+              )}
               <PillButton
                 size="sm"
-                variant="secondary"
                 disabled={!accData?.can_bind_more}
-                onClick={() => navigate({ to: '/activities' })}
+                onClick={openBindNew}
               >
                 <Plus className="size-3.5" />
-                前往绑号
+                扫码绑号
               </PillButton>
             </div>
           }
@@ -279,7 +483,7 @@ export function MeView() {
         <div className="mt-4 rounded-2xl border border-line bg-bg/65 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-medium text-ink">
-              车位使用率：<span className="font-mono">{slotUsed}</span> /{' '}
+              车位占用：<span className="font-mono">{slotUsed}</span> /{' '}
               <span className="font-mono">{slotEffective}</span>
             </span>
             <span className="font-mono text-[11px] text-ink-muted">
@@ -309,52 +513,190 @@ export function MeView() {
         ) : accData?.items.length ? (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {accData.items.map((acc) => {
-              const membershipExpire =
-                typeof acc.meta?.membership_expire === 'string'
-                  ? acc.meta.membership_expire
-                  : null
+              const st = accountStatusMeta(acc.status, acc.endpoint_status)
+              const channelLabel = formatScanChannelLabel(acc.login_channel || acc.channel)
+              const isRefreshing = refreshingId === acc.id && refreshMutation.isPending
+              const epTone =
+                acc.endpoint_status === 'active'
+                  ? 'sage'
+                  : acc.endpoint_status === 'degraded'
+                    ? 'rose'
+                    : 'neutral'
               return (
                 <div
                   key={acc.id}
-                  className="flex min-w-0 flex-col justify-between gap-3 rounded-[20px] border border-line bg-white/80 p-4"
+                  className="flex min-w-0 flex-col justify-between gap-3 rounded-[20px] border border-line bg-white/85 p-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-bg text-ink">
-                        <Smartphone className="size-4" />
-                      </span>
+                      {acc.avatar ? (
+                        <img
+                          src={acc.avatar}
+                          alt={acc.nickname || acc.external_ref}
+                          className="size-10 shrink-0 rounded-2xl border border-line object-cover"
+                        />
+                      ) : (
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-bg font-mono text-sm font-semibold text-ink">
+                          {(acc.nickname || acc.external_ref).slice(0, 1) || (
+                            <Smartphone className="size-4" />
+                          )}
+                        </span>
+                      )}
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-semibold text-ink">
                             {acc.nickname || acc.external_ref}
                           </span>
-                          <Badge tone={acc.status === 'active' ? 'sage' : 'amber'} dot>
-                            {acc.status.toUpperCase()}
+                          <Badge tone={st.tone} dot>
+                            {st.label}
                           </Badge>
                         </div>
                         <div className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
-                          {acc.channel.toUpperCase()} · {acc.external_ref}
-                          {acc.endpoint_name ? ` · ${acc.endpoint_name}` : ''}
+                          UID: {acc.external_ref}
                         </div>
                       </div>
                     </div>
 
+                    <Badge tone="violet" className="shrink-0">
+                      {channelLabel}
+                    </Badge>
+                  </div>
+
+                  <div className="grid gap-1.5 rounded-xl border border-line bg-bg/60 px-3 py-2 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-muted">所属容器</span>
+                      <span className="flex items-center gap-1.5 font-mono text-ink">
+                        <span className="truncate">{acc.endpoint_name || `Endpoint #${acc.endpoint_id}`}</span>
+                        <Badge tone={epTone} className="px-1.5 py-0 text-[9px]">
+                          {(acc.endpoint_status || 'standby').toUpperCase()}
+                        </Badge>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-muted">最后刷新</span>
+                      <span className="font-mono text-ink-faint">
+                        {acc.last_refresh_at ? formatTimeShort(acc.last_refresh_at) : formatTimeShort(acc.updated_at)}
+                      </span>
+                    </div>
+                    {acc.last_keepalive_message && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-muted">保活结果</span>
+                        <span
+                          className={cn(
+                            'truncate',
+                            acc.last_keepalive_ok === false ? 'text-rose' : 'text-sage',
+                          )}
+                        >
+                          {acc.last_keepalive_message}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ink-muted">关联活动</span>
+                      <span className="font-mono text-ink">{acc.enrolled_projects_count ?? 0} 个</span>
+                    </div>
+                    <div className="border-t border-line pt-1.5">
+                      {editingRemarkId === acc.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={100}
+                            value={remarkDraft}
+                            onChange={(e) => setRemarkDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                remarkMutation.mutate({ accountId: acc.id, remark: remarkDraft })
+                              } else if (e.key === 'Escape') {
+                                setEditingRemarkId(null)
+                                setRemarkDraft('')
+                              }
+                            }}
+                            placeholder="输入仅本地备注（最多 100 字）"
+                            autoFocus
+                            className="h-7 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-2 text-xs text-ink outline-none focus:border-pill/40"
+                          />
+                          <button
+                            type="button"
+                            disabled={remarkMutation.isPending}
+                            onClick={() =>
+                              remarkMutation.mutate({ accountId: acc.id, remark: remarkDraft })
+                            }
+                            className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill text-white dark:text-[#141416] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                            title="保存备注"
+                            aria-label="保存备注"
+                          >
+                            <Check className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRemarkId(null)
+                              setRemarkDraft('')
+                            }}
+                            className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:text-ink cursor-pointer"
+                            title="取消"
+                            aria-label="取消"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="shrink-0 text-ink-muted">本地备注</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRemarkId(acc.id)
+                              setRemarkDraft(acc.remark || '')
+                            }}
+                            className="inline-flex min-w-0 items-center gap-1 text-right text-ink hover:text-ink-muted cursor-pointer"
+                            title="点击编辑备注（仅本地备注）"
+                          >
+                            <span
+                              className={cn(
+                                'truncate',
+                                acc.remark ? 'text-ink' : 'text-ink-faint',
+                              )}
+                            >
+                              {acc.remark || '添加备注'}
+                            </span>
+                            <Pencil className="size-3 shrink-0 text-ink-faint" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-2.5">
+                    {acc.channel === 'yyb' && (
+                      <>
+                        <PillButton
+                          size="sm"
+                          variant="secondary"
+                          disabled={isRefreshing}
+                          onClick={() => refreshMutation.mutate(acc.id)}
+                        >
+                          <RefreshCw className={cn('size-3.5', isRefreshing && 'animate-spin')} />
+                          刷新
+                        </PillButton>
+                        <PillButton
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openRebind(acc)}
+                        >
+                          重登
+                        </PillButton>
+                      </>
+                    )}
                     <PillButton
                       size="sm"
                       variant="danger"
                       disabled={unbindMutation.isPending}
-                      onClick={() => unbindMutation.mutate(acc.id)}
+                      onClick={() => handleUnbind(acc)}
                     >
                       <Trash2 className="size-3.5" />
                       解绑
                     </PillButton>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 font-mono text-[10px] text-ink-faint">
-                    <span>绑定于 {formatTimeShort(acc.created_at)}</span>
-                    {membershipExpire && (
-                      <span className="text-violet">成员权益至 {membershipExpire.slice(0, 10)}</span>
-                    )}
                   </div>
                 </div>
               )
@@ -365,17 +707,35 @@ export function MeView() {
             <EmptyState
               icon={<UserCheck className="size-5" />}
               code="NO BOUND ACCOUNTS"
-              title="暂未绑定外部账号"
-              description="1 个外部账号占用 1 个车位。前往活动中心使用应用宝扫码绑号，即可开始托管。"
+              title="暂未绑定应用宝账号"
+              description="1 个外部账号占用 1 个车位。点击扫码绑号（默认 PCMgr 渠道），绑定后即可在活动中心一键报名。"
               action={
-                <PillButton size="sm" onClick={() => navigate({ to: '/activities' })}>
-                  前往活动中心绑号
+                <PillButton size="sm" disabled={!accData?.can_bind_more} onClick={openBindNew}>
+                  <Plus className="size-3.5" />
+                  扫码绑号
                 </PillButton>
               }
             />
           </div>
         )}
       </Card>
+
+      <YybQrBindModal
+        open={qrModalOpen}
+        title={rebindTarget ? `重登 · ${rebindTarget.nickname || rebindTarget.external_ref}` : '绑定应用宝账号'}
+        subtitle={
+          rebindTarget
+            ? '同账号重登将原位更新并支持切换渠道，不额外占用车位'
+            : '支持 PCMgr / YYB / GameAssist 三渠道扫码绑定'
+        }
+        endpointId={rebindTarget?.endpoint_id ?? null}
+        rebindAccountId={rebindTarget?.id ?? null}
+        initialChannel={rebindTarget ? normalizeScanChannel(rebindTarget.login_channel) : 'pcmgr'}
+        onClose={() => {
+          setQrModalOpen(false)
+          setRebindTarget(null)
+        }}
+      />
     </div>
   )
 }

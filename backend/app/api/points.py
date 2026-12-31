@@ -6,7 +6,7 @@ import math
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import Session
 
@@ -54,9 +54,12 @@ from app.services.vip import (
 )
 
 router = APIRouter(prefix="/points", tags=["points"])
+products_alias_router = APIRouter(tags=["points"])
 
 TX_TYPE_LABELS: dict[str, str] = {
-    "daily_check_in": "每日签到",
+    "checkin_daily": "日常签到",
+    "checkin_surprise": "惊喜签到",
+    "daily_check_in": "日常签到",
     "gamble_check_in": "惊喜签到",
     "lucky_flip": "幸运翻牌",
     "redeem": "卡密兑换",
@@ -64,6 +67,7 @@ TX_TYPE_LABELS: dict[str, str] = {
     "enroll": "活动报名消耗",
     "enroll_priority": "活动优先权消耗",
     "enroll_refund": "活动取消退分",
+    "activity_reward": "活动开奖奖励",
     "admin_adjust": "系统调整",
     "invite_reward": "邀请返利",
 }
@@ -92,6 +96,7 @@ def _build_products(db: Session, level: int) -> list[ProductItem]:
                 name=p.name,
                 description=p.description,
                 product_type=p.product_type,  # type: ignore[arg-type]
+                target_vip_level=int(p.target_vip_level or 0),
                 grant_value=p.grant_value,
                 list_price=list_price,
                 pay_price=pay_price,
@@ -103,14 +108,24 @@ def _build_products(db: Session, level: int) -> list[ProductItem]:
     return items
 
 
+def _effective_flip_daily_limit(econ: dict[str, object], vip_level: int) -> int:
+    if vip_level >= 2:
+        return int(econ.get("vip2_flip_daily_limit", 5))  # type: ignore[arg-type]
+    if vip_level == 1:
+        return int(econ.get("vip1_flip_daily_limit", 4))  # type: ignore[arg-type]
+    return int(econ["lucky_flip_daily_limit"])  # type: ignore[arg-type]
+
+
 def _lucky_flip_status(
     db: Session,
     user_id: int,
     econ: dict[str, object],
     today_val: str | None = None,
+    *,
+    vip_level: int = 0,
 ) -> MinigameStatus:
     today_str = today_val or shanghai_today()
-    daily_limit = int(econ["lucky_flip_daily_limit"])  # type: ignore[arg-type]
+    daily_limit = _effective_flip_daily_limit(econ, vip_level)
     cooldown_seconds = int(econ["lucky_flip_cooldown_seconds"])  # type: ignore[arg-type]
     max_single_reward = int(econ["lucky_flip_max_single_reward"])  # type: ignore[arg-type]
     daily_cap = int(econ["lucky_flip_daily_cap"])  # type: ignore[arg-type]
@@ -148,6 +163,19 @@ def _lucky_flip_status(
     )
 
 
+@products_alias_router.get(
+    "/products",
+    response_model=list[ProductItem],
+    operation_id="listPublicProducts",
+)
+def list_public_products(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProductItem]:
+    lvl = effective_level(user)
+    return _build_products(db, lvl)
+
+
 @router.get("/summary", response_model=PointsSummaryResponse, operation_id="getPointsSummary")
 def get_summary(
     user: User = Depends(get_current_user),
@@ -157,12 +185,14 @@ def get_summary(
     meta = vip_meta(lvl, db=db)
     econ = get_economy_settings(db)
     today_val = shanghai_today()
-    today_rec = db.scalar(
+    today_recs = db.scalars(
         select(CheckinRecord).where(
             CheckinRecord.user_id == user.id,
             CheckinRecord.date == today_val,
         )
-    )
+    ).all()
+    daily_rec = next((r for r in today_recs if r.kind == "daily"), None)
+    surprise_rec = next((r for r in today_recs if r.kind == "gamble"), None)
     slot_eff = effective_slots(user, db=db)
     slot_used = max(0, int(user.slot_used or 0))
     return PointsSummaryResponse(
@@ -178,12 +208,15 @@ def get_summary(
         slot_effective=slot_eff,
         slot_used=slot_used,
         over_limit=slot_used > slot_eff,
-        checked_in_today=today_rec is not None,
+        checked_in_today=daily_rec is not None,
         streak_days=compute_streak(db, user.id, today_val),
-        today_reward=today_rec.reward if today_rec else None,
+        today_reward=daily_rec.reward if daily_rec else None,
+        surprise_checked_in_today=surprise_rec is not None,
+        surprise_today_reward=surprise_rec.reward if surprise_rec else None,
+        surprise_pool=[int(x) for x in econ["checkin_surprise_pool"]],
         daily_base_reward=int(econ["checkin_base_reward"]),
         products=_build_products(db, lvl),
-        lucky_flip=_lucky_flip_status(db, user.id, econ, today_val),
+        lucky_flip=_lucky_flip_status(db, user.id, econ, today_val, vip_level=lvl),
     )
 
 
@@ -202,7 +235,8 @@ def play_lucky_flip(
 
     with atomic_write_tx(db):
         econ = get_economy_settings(db)
-        daily_limit = int(econ["lucky_flip_daily_limit"])
+        lvl = effective_level(user)
+        daily_limit = _effective_flip_daily_limit(econ, lvl)
         cooldown_seconds = int(econ["lucky_flip_cooldown_seconds"])
         max_single = int(econ["lucky_flip_max_single_reward"])
         daily_cap = int(econ["lucky_flip_daily_cap"])
@@ -344,17 +378,38 @@ def list_transactions(
 @router.post("/redeem", response_model=RedeemResponse, operation_id="redeemCard")
 def redeem_card(
     payload: RedeemRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> RedeemResponse:
-    with atomic_write_tx(db):
-        card, tx = redeem_card_atomic(db, user, payload.code)
-        return RedeemResponse(
-            ok=True,
-            added_points=int(card.points_value),
-            balance=tx.balance_after,
-            message=f"成功兑换 {card.points_value / 100:.2f} 积分",
-        )
+    from app.api.notifications import push_notification
+    from app.core.ratelimit import card_redeem_rate_limiter, extract_client_ip
+
+    client_ip = extract_client_ip(request)
+    rate_key = f"u:{user.id}"
+    card_redeem_rate_limiter.ensure_allowed(client_ip, rate_key)
+    try:
+        with atomic_write_tx(db):
+            card, tx = redeem_card_atomic(db, user, payload.code)
+            push_notification(
+                db,
+                user.id,
+                kind="card_redeem",
+                title="卡密兑换成功",
+                body=f"已成功兑换 +{card.points_value / 100:.2f} 积分，当前余额 {tx.balance_after / 100:.2f} 积分。",
+                ref_id=f"card:{card.id}",
+            )
+            card_redeem_rate_limiter.reset(client_ip, rate_key)
+            return RedeemResponse(
+                ok=True,
+                added_points=int(card.points_value),
+                balance=tx.balance_after,
+                message=f"成功兑换 {card.points_value / 100:.2f} 积分",
+            )
+    except AppError as exc:
+        if exc.code in ("CARD_INVALID", "CARD_ALREADY_USED", "CARD_VOID", "CARD_NOT_FOUND"):
+            card_redeem_rate_limiter.record_failure(client_ip, rate_key)
+        raise
 
 
 @router.post("/purchase", response_model=PurchaseResponse, operation_id="purchaseProduct")
@@ -400,7 +455,9 @@ def purchase_product(
 
         now_ts = utc_iso()
         if product.product_type == "vip":
-            granted = level_for_days(product.grant_value, db=db) or 1
+            granted = int(product.target_vip_level or 0) or (
+                level_for_days(product.grant_value, db=db) or 1
+            )
             extend_vip(user, granted, product.grant_value)
             db.flush()
         elif product.product_type == "slot":

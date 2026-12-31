@@ -1,7 +1,7 @@
 """Health, runtime status & public site info endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,32 @@ def get_health(db: Session = Depends(get_db)) -> HealthResponse:
     )
 
 
+@router.get("/ready", operation_id="getReadiness")
+def get_readiness(response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
+    """Readiness probe verifying DB connectivity, core tables, and scheduler state."""
+    checks: dict[str, str] = {}
+    ready = True
+    try:
+        db.execute(text("SELECT 1"))
+        db.execute(text("SELECT COUNT(*) FROM users"))
+        db.execute(text("SELECT COUNT(*) FROM projects"))
+        checks["database"] = "ok"
+    except Exception:
+        checks["database"] = "error"
+        ready = False
+
+    sched = scheduler_status_label()
+    checks["scheduler"] = sched
+    if not ready:
+        response.status_code = 503
+    return {
+        "ready": ready,
+        "status": "ready" if ready else "not_ready",
+        "checks": checks,
+        "server_time": utc_iso(),
+    }
+
+
 @router.get("/site-info", response_model=SiteInfoResponse, operation_id="getSiteInfo")
 def get_site_info(db: Session = Depends(get_db)) -> SiteInfoResponse:
     settings = get_settings()
@@ -60,5 +86,6 @@ def get_site_info(db: Session = Depends(get_db)) -> SiteInfoResponse:
         integrations={
             "qinglong": _aggregate_kind_status(endpoints, "qinglong"),
             "yyb": _aggregate_kind_status(endpoints, "yyb"),
+            "daidai": _aggregate_kind_status(endpoints, "daidai"),
         },
     )

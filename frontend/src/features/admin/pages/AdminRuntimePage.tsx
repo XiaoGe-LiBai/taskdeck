@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import type {
   JobListResponse,
   LogEntry,
@@ -8,13 +8,15 @@ import type {
 } from '@/lib/api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Bell,
+  BellOff,
   ChevronDown,
   ChevronRight,
-  Pause,
+  Eye,
+  EyeOff,
   Play,
   Power,
   RefreshCw,
-  Trash2,
 } from 'lucide-react'
 import {
   adminListAuditLogs,
@@ -31,10 +33,12 @@ import { Input } from '@/components/ui/input'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl'
+import { SseLogViewer, type SseLogLine } from '@/components/ui/SseLogViewer'
 import { extractApiError, unwrapOrThrow } from '@/lib/apiClient'
 import { useEventSource, type SseHandlers } from '@/lib/sse'
-import { formatClock, formatTimeShort } from '@/lib/utils'
+import { formatTimeShort } from '@/lib/utils'
 import { AdminHeaderActions, AdminLayout } from '@/features/admin/components/AdminLayout'
+import { maskSensitiveText, useAdminPrefs } from '@/features/admin/lib/adminPrefs'
 import {
   ADMIN_SELECT_CLASS,
   AdminErrorCard,
@@ -66,15 +70,14 @@ export function AdminRuntimePage() {
 function AdminRuntimeContent() {
   const qc = useQueryClient()
   const { push } = useToast()
+  const { maskSensitive, toggleMaskSensitive, desktopNotify, setDesktopNotify } = useAdminPrefs()
   const [section, setSection] = useState<RuntimeSection>('jobs_sse')
 
   // Live SSE console state
   const [streamEnabled, setStreamEnabled] = useState(true)
-  const [autoScroll, setAutoScroll] = useState(true)
   const [channelFilter, setChannelFilter] = useState('all')
   const [levelFilter, setLevelFilter] = useState('all')
   const [liveLogs, setLiveLogs] = useState<LogEntry[]>([])
-  const logBoxRef = useRef<HTMLDivElement | null>(null)
 
   // Task runs filters & pagination
   const [runJobKeyInput, setRunJobKeyInput] = useState('')
@@ -210,17 +213,21 @@ function AdminRuntimeContent() {
     handlers: sseHandlers,
   })
 
-  useEffect(() => {
-    if (!autoScroll || !logBoxRef.current) return
-    logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight
-  }, [liveLogs, autoScroll])
-
-  const filteredLogs = useMemo(() => {
-    return liveLogs.filter((line) => {
-      if (channelFilter !== 'all' && line.channel.toLowerCase() !== channelFilter) return false
-      if (levelFilter !== 'all' && line.level.toUpperCase() !== levelFilter) return false
-      return true
-    })
+  const filteredLogs: SseLogLine[] = useMemo(() => {
+    return liveLogs
+      .filter((line) => {
+        if (channelFilter !== 'all' && line.channel.toLowerCase() !== channelFilter) return false
+        if (levelFilter !== 'all' && line.level.toUpperCase() !== levelFilter) return false
+        return true
+      })
+      .map((l) => ({
+        id: l.id,
+        level: l.level,
+        channel: l.channel,
+        sublabel: l.job_key,
+        message: l.message,
+        created_at: l.created_at,
+      }))
   }, [liveLogs, channelFilter, levelFilter])
 
   const runJobMutation = useMutation({
@@ -247,13 +254,6 @@ function AdminRuntimeContent() {
       push(extractApiError(err), 'rose')
     },
   })
-
-  const sseLabel =
-    sse.state === 'open'
-      ? 'LIVE'
-      : sse.state === 'reconnecting'
-        ? `RECONNECTING (${sse.retryCount})`
-        : sse.state.toUpperCase()
 
   return (
     <>
@@ -427,103 +427,90 @@ function AdminRuntimeContent() {
             <CardHeaderMeta
               eyebrow="SSE STREAM · /api/runtime/events"
               title="实时运行日志流"
-              right={<StatusBadge status={sse.state} label={sseLabel} />}
+              right={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleMaskSensitive()
+                      push(maskSensitive ? '已关闭敏感变量脱敏' : '已开启敏感变量脱敏', 'sage')
+                    }}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                      maskSensitive
+                        ? 'border-violet/30 bg-violet-soft text-violet'
+                        : 'border-line bg-bg/70 text-ink-muted hover:text-ink'
+                    }`}
+                    title="按需掩码 YYB_SERVER / Token / UID 等敏感标识"
+                  >
+                    {maskSensitive ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    <span>{maskSensitive ? '脱敏已开' : '敏感脱敏'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await setDesktopNotify(!desktopNotify)
+                      if (res.ok) {
+                        push(desktopNotify ? '已关闭任务失败桌面通知' : '已开启任务失败桌面通知', 'sage')
+                      } else {
+                        push(res.reason || '无法开启桌面通知', 'amber')
+                      }
+                    }}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                      desktopNotify
+                        ? 'border-sage/30 bg-sage-soft text-sage'
+                        : 'border-line bg-bg/70 text-ink-muted hover:text-ink'
+                    }`}
+                    title="任务失败时发送浏览器桌面通知（仅管理员）"
+                  >
+                    {desktopNotify ? <Bell className="size-3.5" /> : <BellOff className="size-3.5" />}
+                    <span>{desktopNotify ? '失败通知已开' : '失败桌面通知'}</span>
+                  </button>
+                </div>
+              }
             />
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="日志通道过滤"
-                  className="h-9 rounded-full border border-line-strong bg-white px-3 text-xs text-ink outline-none"
-                  value={channelFilter}
-                  onChange={(e) => setChannelFilter(e.target.value)}
-                >
-                  <option value="all">全部通道</option>
-                  <option value="system">system</option>
-                  <option value="qinglong">qinglong</option>
-                  <option value="yyb">yyb</option>
-                </select>
-                <select
-                  aria-label="日志级别过滤"
-                  className="h-9 rounded-full border border-line-strong bg-white px-3 text-xs text-ink outline-none"
-                  value={levelFilter}
-                  onChange={(e) => setLevelFilter(e.target.value)}
-                >
-                  <option value="all">全部级别</option>
-                  <option value="INFO">INFO</option>
-                  <option value="OK">OK</option>
-                  <option value="WARN">WARN</option>
-                  <option value="ERR">ERR</option>
-                </select>
-                <label className="inline-flex items-center gap-1.5 text-xs text-ink-muted cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoScroll}
-                    onChange={(e) => setAutoScroll(e.target.checked)}
-                  />
-                  自动滚动
-                </label>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <PillButton
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setStreamEnabled((prev) => !prev)}
-                >
-                  {streamEnabled ? (
-                    <>
-                      <Pause className="size-3.5" />
-                      暂停订阅
-                    </>
-                  ) : (
-                    <>
-                      <Play className="size-3.5" />
-                      恢复订阅
-                    </>
-                  )}
-                </PillButton>
-                <PillButton
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setLiveLogs([])}
-                >
-                  <Trash2 className="size-3.5" />
-                  清屏
-                </PillButton>
-              </div>
-            </div>
-
-            <div
-              ref={logBoxRef}
-              className="log-scroll mt-3 h-72 overflow-y-auto rounded-[20px] border border-white/10 bg-[#141416] p-4 font-mono text-xs leading-6 text-white/90"
-            >
-              {filteredLogs.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-white/45">
-                  {logsSeedQuery.isLoading ? '正在加载历史日志...' : '暂无匹配日志，等待实时事件...'}
-                </div>
-              ) : (
-                filteredLogs.map((line) => {
-                  const lvl = line.level.toUpperCase()
-                  const lvlColor =
-                    lvl === 'ERR' || lvl === 'ERROR'
-                      ? 'text-rose-400'
-                      : lvl === 'WARN'
-                        ? 'text-amber-300'
-                        : lvl === 'OK'
-                          ? 'text-emerald-400'
-                          : 'text-sky-300'
-                  return (
-                    <div key={line.id} className="break-all">
-                      <span className="text-white/40">{formatClock(line.created_at)}</span>{' '}
-                      <span className={lvlColor}>[{lvl}]</span>{' '}
-                      <span className="text-white/55">[{line.channel}/{line.job_key}]</span>{' '}
-                      <span>{line.message}</span>
-                    </div>
-                  )
-                })
-              )}
-            </div>
+            <SseLogViewer
+              className="mt-4"
+              logs={filteredLogs}
+              sseState={sse.state}
+              retryCount={sse.retryCount}
+              streamEnabled={streamEnabled}
+              onToggleStream={() => setStreamEnabled((prev) => !prev)}
+              onReconnect={sse.reconnect}
+              onRestFallback={() => void logsSeedQuery.refetch()}
+              restLoading={logsSeedQuery.isFetching}
+              onClear={() => setLiveLogs([])}
+              maskMessage={(msg) => maskSensitiveText(msg, maskSensitive)}
+              emptyText={logsSeedQuery.isLoading ? '正在加载历史日志...' : '暂无匹配日志，等待实时事件...'}
+              toolbarLeft={
+                <>
+                  <select
+                    aria-label="日志通道过滤"
+                    className="h-8 rounded-full border border-line-strong bg-surface px-3 text-xs text-ink outline-none"
+                    value={channelFilter}
+                    onChange={(e) => setChannelFilter(e.target.value)}
+                  >
+                    <option value="all">全部通道</option>
+                    <option value="system">system</option>
+                    <option value="qinglong">qinglong</option>
+                    <option value="daidai">daidai</option>
+                    <option value="yyb">yyb</option>
+                  </select>
+                  <select
+                    aria-label="日志级别过滤"
+                    className="h-8 rounded-full border border-line-strong bg-surface px-3 text-xs text-ink outline-none"
+                    value={levelFilter}
+                    onChange={(e) => setLevelFilter(e.target.value)}
+                  >
+                    <option value="all">全部级别</option>
+                    <option value="INFO">INFO</option>
+                    <option value="OK">OK</option>
+                    <option value="WARN">WARN</option>
+                    <option value="ERR">ERR</option>
+                  </select>
+                </>
+              }
+            />
           </Card>
         </div>
       )}

@@ -96,10 +96,18 @@ async def test_sse_tickets_rbac_runtime_stream_and_qr_terminal_autoclose(
             inv = (
                 await ac.post("/api/admin/invites", headers=admin_hdrs, json={"kind": "single"})
             ).json()["code"]
+            from tests.conftest import seed_email_otp
+
+            otp_code = seed_email_otp("sseuser@test.local")
             user_login = (
                 await ac.post(
                     "/api/auth/register",
-                    json={"email": "sseuser@test.local", "password": "Password123!", "invite_code": inv},
+                    json={
+                        "email": "sseuser@test.local",
+                        "password": "Password123!",
+                        "verification_code": otp_code,
+                        "invite_code": inv,
+                    },
                 )
             ).json()
             user_hdrs = auth_headers(user_login["access_token"])
@@ -365,16 +373,30 @@ async def test_apscheduler_vip_cleanup_and_concurrent_toggle(
                         json={"kind": "limited", "max_uses": 3},
                     )
                 ).json()["code"]
+                from tests.conftest import seed_email_otp
+
+                otp_exp = seed_email_otp("expvip@test.local")
                 u_exp = (
                     await ac.post(
                         "/api/auth/register",
-                        json={"email": "expvip@test.local", "password": "Password123!", "invite_code": inv},
+                        json={
+                            "email": "expvip@test.local",
+                            "password": "Password123!",
+                            "verification_code": otp_exp,
+                            "invite_code": inv,
+                        },
                     )
                 ).json()["user"]
+                otp_act = seed_email_otp("actvip@test.local")
                 u_act = (
                     await ac.post(
                         "/api/auth/register",
-                        json={"email": "actvip@test.local", "password": "Password123!", "invite_code": inv},
+                        json={
+                            "email": "actvip@test.local",
+                            "password": "Password123!",
+                            "verification_code": otp_act,
+                            "invite_code": inv,
+                        },
                     )
                 ).json()["user"]
 

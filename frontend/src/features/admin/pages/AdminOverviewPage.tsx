@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import {
+  adminGetOverviewStats,
   adminListActivities,
   adminListAuditLogs,
   adminListEndpoints,
@@ -25,7 +26,7 @@ import { Card, CardHeaderMeta, EmptyState } from '@/components/ui/Card'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { unwrapOrThrow, extractApiError } from '@/lib/apiClient'
-import { formatTimeShort } from '@/lib/utils'
+import { formatPoints, formatTimeShort } from '@/lib/utils'
 import { AdminHeaderActions, AdminLayout } from '@/features/admin/components/AdminLayout'
 import {
   AdminErrorCard,
@@ -85,6 +86,10 @@ function AdminOverviewContent() {
     queryKey: ['admin-overview-audit'],
     queryFn: async () => unwrapOrThrow(await adminListAuditLogs({ query: { page: 1, size: 6 } })),
   })
+  const statsQuery = useQuery({
+    queryKey: ['admin-overview-stats'],
+    queryFn: async () => unwrapOrThrow(await adminGetOverviewStats()),
+  })
 
   const isLoading =
     usersQuery.isLoading ||
@@ -107,6 +112,7 @@ function AdminOverviewContent() {
     void endpointsQuery.refetch()
     void jobsQuery.refetch()
     void auditQuery.refetch()
+    void statsQuery.refetch()
   }
 
   const endpoints = endpointsQuery.data?.items ?? []
@@ -176,7 +182,7 @@ function AdminOverviewContent() {
             />
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="motion-list-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card>
               <CardHeaderMeta
                 eyebrow="USERS"
@@ -226,6 +232,71 @@ function AdminOverviewContent() {
             </Card>
           </div>
 
+          {statsQuery.data && (() => {
+            const st = statsQuery.data as {
+              economy?: Record<string, unknown>
+              storage?: Record<string, unknown>
+            }
+            const eco = st.economy ?? {}
+            const sto = st.storage ?? {}
+            const issued7d = Number(eco.issued_7d ?? 0)
+            const spent7d = Number(eco.spent_7d ?? 0)
+            const net7d = Number(eco.net_7d ?? 0)
+            const totalBal = Number(eco.total_balance ?? 0)
+            const unusedCards = Number(eco.unused_cards_count ?? 0)
+            const vipOrders = Number(eco.vip_orders_count ?? 0)
+            const dbSizeMb = Number(sto.db_size_mb ?? 0)
+            const secretSource = String(sto.secret_source ?? 'runtime_secret_file')
+            const latestBackup = sto.last_backup_at ? String(sto.last_backup_at) : '尚未生成'
+            return (
+              <Card>
+                <CardHeaderMeta
+                  eyebrow="ECONOMY & BACKUP"
+                  title="近 7 日积分经济与运维快照"
+                  right={
+                    <Badge tone={sto.last_backup_at ? 'sage' : 'amber'}>
+                      备份：{latestBackup}
+                    </Badge>
+                  }
+                />
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-2xl border border-line bg-surface-soft px-3.5 py-3">
+                    <MonoLabel className="text-[10px]">7D ISSUED / SPENT</MonoLabel>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-ink">
+                      +{formatPoints(issued7d)} / -{formatPoints(spent7d)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-muted">
+                      净增 {net7d >= 0 ? '+' : ''}{formatPoints(net7d)} PTS
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-line bg-surface-soft px-3.5 py-3">
+                    <MonoLabel className="text-[10px]">TOTAL FLOAT</MonoLabel>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-ink">
+                      {formatPoints(totalBal)} PTS
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-muted">全站用户余额存量</div>
+                  </div>
+                  <div className="rounded-2xl border border-line bg-surface-soft px-3.5 py-3">
+                    <MonoLabel className="text-[10px]">CARDS & VIP</MonoLabel>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-ink">
+                      {unusedCards} 卡 · {vipOrders} 单
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-muted">未兑换卡密 / 累计VIP单</div>
+                  </div>
+                  <div className="rounded-2xl border border-line bg-surface-soft px-3.5 py-3">
+                    <MonoLabel className="text-[10px]">STORAGE & SECRET</MonoLabel>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-ink">
+                      {dbSizeMb.toFixed(2)} MB
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-muted">
+                      密钥源：{secretSource === 'env' ? 'ENV 环境变量' : '.runtime_secret'}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            )
+          })()}
+
           <div className="grid gap-5 lg:grid-cols-12">
             <Card className="lg:col-span-5">
               <CardHeaderMeta
@@ -250,7 +321,7 @@ function AdminOverviewContent() {
                   endpoints.map((ep) => (
                     <div
                       key={ep.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-white/75 px-3.5 py-2.5"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface-soft px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -274,16 +345,16 @@ function AdminOverviewContent() {
                 eyebrow="QUICK NAVIGATION"
                 title="管理模块入口"
               />
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="motion-list-stagger mt-4 grid gap-3 sm:grid-cols-2">
                 {QUICK_LINKS.map((item) => {
                   const Icon = item.icon
                   return (
                     <Link
                       key={item.to}
                       to={item.to as string}
-                      className="group flex items-start gap-3 rounded-2xl border border-line bg-white/75 p-3.5 transition-all hover:border-line-strong hover:bg-white"
+                      className="group flex items-start gap-3 rounded-2xl border border-line bg-surface-soft p-3.5 transition-all hover:border-line-strong hover:bg-surface"
                     >
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] text-ink transition-colors group-hover:bg-pill group-hover:text-white">
+                      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] text-ink transition-colors group-hover:bg-pill group-hover:text-white dark:group-hover:text-[#141416]">
                         <Icon className="size-4" />
                       </div>
                       <div className="min-w-0 flex-1">

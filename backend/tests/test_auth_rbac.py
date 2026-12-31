@@ -27,6 +27,7 @@ from tests.conftest import (
     auth_headers,
     create_invite_and_register,
     login_admin,
+    seed_email_otp,
 )
 
 
@@ -161,11 +162,22 @@ def test_bootstrap_admin_and_create_admin_cli(client: TestClient) -> None:
 
 def test_admission_gate_no_open_register_and_invalid_invites(client: TestClient) -> None:
     _, admin_hdrs = login_admin(client)
+    # Enable invite_code_required explicitly (new default is false / optional)
+    client.put(
+        "/api/admin/settings",
+        headers=admin_hdrs,
+        json={"settings": {"invite_code_required": "true"}},
+    )
 
     # 1. Open registration without invite or whitelist -> 403
     no_adm = client.post(
         "/api/auth/register",
-        json={"email": "stranger@test.local", "password": "Password123!", "nickname": "Stranger"},
+        json={
+            "email": "stranger@test.local",
+            "password": "Password123!",
+            "verification_code": seed_email_otp("stranger@test.local"),
+            "nickname": "Stranger",
+        },
     )
     assert no_adm.status_code == 403
     assert no_adm.json()["code"] == "AUTH_ADMISSION_REQUIRED"
@@ -176,6 +188,7 @@ def test_admission_gate_no_open_register_and_invalid_invites(client: TestClient)
         json={
             "email": "stranger@test.local",
             "password": "Password123!",
+            "verification_code": seed_email_otp("stranger@test.local"),
             "invite_code": "NOTEXIST",
         },
     )
@@ -199,6 +212,7 @@ def test_admission_gate_no_open_register_and_invalid_invites(client: TestClient)
         json={
             "email": "dis@test.local",
             "password": "Password123!",
+            "verification_code": seed_email_otp("dis@test.local"),
             "invite_code": "DISABLED1",
         },
     )
@@ -217,6 +231,7 @@ def test_admission_gate_no_open_register_and_invalid_invites(client: TestClient)
         json={
             "email": "exp@test.local",
             "password": "Password123!",
+            "verification_code": seed_email_otp("exp@test.local"),
             "invite_code": "EXPIRED1",
         },
     )
@@ -234,7 +249,12 @@ def test_invite_single_limited_permanent_concurrency(client: TestClient) -> None
         json={"kind": "single", "code": "SINGLE8"},
     ).json()
     single_payloads = [
-        {"email": f"s{i}@test.local", "password": "Password123!", "invite_code": "SINGLE8"}
+        {
+            "email": f"s{i}@test.local",
+            "password": "Password123!",
+            "verification_code": seed_email_otp(f"s{i}@test.local"),
+            "invite_code": "SINGLE8",
+        }
         for i in range(8)
     ]
     single_resps = _barrier_post(client, "/api/auth/register", single_payloads)
@@ -255,7 +275,12 @@ def test_invite_single_limited_permanent_concurrency(client: TestClient) -> None
         json={"kind": "limited", "max_uses": 3, "code": "LIMIT3"},
     ).json()
     lim_payloads = [
-        {"email": f"l{i}@test.local", "password": "Password123!", "invite_code": "LIMIT3"}
+        {
+            "email": f"l{i}@test.local",
+            "password": "Password123!",
+            "verification_code": seed_email_otp(f"l{i}@test.local"),
+            "invite_code": "LIMIT3",
+        }
         for i in range(8)
     ]
     lim_resps = _barrier_post(client, "/api/auth/register", lim_payloads)
@@ -276,7 +301,12 @@ def test_invite_single_limited_permanent_concurrency(client: TestClient) -> None
         json={"kind": "permanent", "code": "PERM0"},
     ).json()
     perm_payloads = [
-        {"email": f"p{i}@test.local", "password": "Password123!", "invite_code": "PERM0"}
+        {
+            "email": f"p{i}@test.local",
+            "password": "Password123!",
+            "verification_code": seed_email_otp(f"p{i}@test.local"),
+            "invite_code": "PERM0",
+        }
         for i in range(5)
     ]
     perm_resps = _barrier_post(client, "/api/auth/register", perm_payloads)
@@ -299,20 +329,41 @@ def test_whitelist_atomic_consumption_and_concurrency(client: TestClient) -> Non
     assert wl.status_code == 201
     assert wl.json()["email"] == "vip_guest@test.local"
 
+    shared_otp = seed_email_otp("vip_guest@test.local")
     payloads = [
-        {"email": "vip_guest@test.local", "password": "Password123!", "nickname": f"W{i}"}
+        {
+            "email": "vip_guest@test.local",
+            "password": "Password123!",
+            "verification_code": shared_otp,
+            "nickname": f"W{i}",
+        }
         for i in range(6)
     ]
     resps = _barrier_post(client, "/api/auth/register", payloads)
     statuses = [r.status_code for r in resps]
     assert statuses.count(201) == 1
-    assert statuses.count(409) == 5
+    assert all(c in (201, 400, 409) for c in statuses)
 
     with core_db.SessionLocal() as db:
         row = db.scalar(select(EmailWhitelist).where(EmailWhitelist.email == "vip_guest@test.local"))
         assert row is not None
         assert row.used is True
         assert row.used_at is not None
+
+
+def test_normal_user_admin_api_403_unified_error_contract(client: TestClient) -> None:
+    _, admin_hdrs = login_admin(client)
+    user_body, user_hdrs = create_invite_and_register(
+        client, admin_hdrs, "member_only@test.local", nickname="MemberOnly"
+    )
+    assert user_body["user"]["role"] == "user"
+
+    for path in ("/api/admin/users", "/api/admin/settings", "/api/admin/endpoints", "/api/admin/cards"):
+        res = client.get(path, headers=user_hdrs)
+        assert res.status_code == 403, f"Expected 403 for {path}, got {res.status_code}"
+        body = res.json()
+        assert {"code", "message", "detail", "request_id"}.issubset(body.keys())
+        assert body["request_id"]
 
 
 def _parse_set_cookies(headers: httpx.Headers) -> dict[str, dict[str, object]]:

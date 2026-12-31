@@ -18,6 +18,7 @@ import { useToast } from '@/components/Toast'
 import { Badge } from '@/components/ui/Badge'
 import { Card, EmptyState } from '@/components/ui/Card'
 import { Input } from '@/components/ui/input'
+import { MembershipBadge } from '@/components/ui/MembershipBadge'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl'
@@ -190,6 +191,8 @@ function AdminUsersContent() {
       setEditingUser(null)
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
       void qc.invalidateQueries({ queryKey: ['admin-overview-users'] })
+      void qc.invalidateQueries({ queryKey: ['me'] })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
     },
     onError: (err: unknown) => {
       push(extractApiError(err), 'rose')
@@ -206,6 +209,17 @@ function AdminUsersContent() {
       const trimmedNote = pointsNote.trim()
       if (!trimmedNote) {
         throw new Error('请填写调账备注')
+      }
+      if (Math.abs(deltaNum) >= 10_000) {
+        if (trimmedNote.length < 2) {
+          throw new Error('大额调账（>= 100 PTS）必须填写至少 2 个字的明确备注')
+        }
+        const ok = window.confirm(
+          `确认对用户 ${pointsTarget.email} 执行大额积分调整 ${deltaNum > 0 ? '+' : ''}${formatPoints(deltaNum)} PTS？\n备注：${trimmedNote}`,
+        )
+        if (!ok) {
+          throw new Error('已取消大额调账')
+        }
       }
       return unwrapOrThrow(
         await adminAdjustUserPoints({
@@ -476,21 +490,22 @@ function AdminUsersContent() {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-xs">
-                            <div className="flex items-center gap-1.5">
-                              <Badge tone={u.vip_level > 0 ? 'amber' : 'neutral'}>
-                                VIP{u.vip_level}
-                              </Badge>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <MembershipBadge level={u.vip_level} compact />
                               <span className="font-mono tabular-nums text-ink-muted">
-                                车位 {u.slot_used}/{u.slot_effective} (基础 {u.slot_total})
+                                车位 {u.slot_used}/{u.slot_effective}
                               </span>
                             </div>
+                            <div className="mt-0.5 font-mono text-[10px] text-ink-faint">
+                              基础+永久 {u.slot_total} · VIP +{Math.max(0, u.slot_effective - u.slot_total)}
+                            </div>
                             {u.over_limit && (
-                              <div className="mt-1 font-mono text-[10px] text-rose">
-                                OVER_LIMIT
+                              <div className="mt-0.5 font-mono text-[10px] text-rose">
+                                超限 · 禁止新增绑定
                               </div>
                             )}
                             {u.vip_expire && (
-                              <div className="mt-0.5 font-mono text-[11px] text-ink-faint">
+                              <div className="mt-0.5 font-mono text-[10px] text-ink-faint">
                                 到期 {formatTimeShort(u.vip_expire)}
                               </div>
                             )}
@@ -570,9 +585,13 @@ function AdminUsersContent() {
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-ink-faint">VIP / SLOTS</div>
-                        <div className="font-semibold text-ink">
-                          VIP{u.vip_level} · {u.slot_used}/{u.slot_effective}
+                        <div className="text-[10px] text-ink-faint">MEMBERSHIP / SLOTS</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                          <MembershipBadge level={u.vip_level} compact />
+                          <span>{u.slot_used}/{u.slot_effective}</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-normal text-ink-faint">
+                          基础+永久 {u.slot_total} · VIP +{Math.max(0, u.slot_effective - u.slot_total)}
                         </div>
                       </div>
                     </div>
@@ -897,8 +916,8 @@ function AdminUsersContent() {
                 disabled={isSelfEditing}
                 onChange={(e) => setEditRole(e.target.value as 'user' | 'admin')}
               >
-                <option value="user">user</option>
-                <option value="admin">admin</option>
+                <option value="user">普通用户</option>
+                <option value="admin">管理员</option>
               </select>
             </div>
             <div>
@@ -912,27 +931,27 @@ function AdminUsersContent() {
                 disabled={isSelfEditing}
                 onChange={(e) => setEditStatus(e.target.value as 'normal' | 'banned')}
               >
-                <option value="normal">normal</option>
-                <option value="banned">banned</option>
+                <option value="normal">正常</option>
+                <option value="banned">已封禁</option>
               </select>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <FieldLabel label="VIP 等级" hint="0 ~ 2" />
+              <FieldLabel label="会员等级" />
               <select
                 className={ADMIN_SELECT_CLASS}
                 value={editVipLevel}
                 onChange={(e) => setEditVipLevel(Number(e.target.value))}
               >
-                <option value={0}>VIP0 (普通)</option>
-                <option value={1}>VIP1</option>
-                <option value={2}>VIP2</option>
+                <option value={0}>MEMBER · 普通会员</option>
+                <option value={1}>PRO · 黄金会员</option>
+                <option value={2}>SUPREME · 至尊会员</option>
               </select>
             </div>
             <div>
-              <FieldLabel label="基础车位 (slot_total)" hint="0 ~ 1000" />
+              <FieldLabel label="基础+永久车位" hint="0 ~ 1000（不含 VIP 赠送）" />
               <Input
                 type="number"
                 min={0}

@@ -273,3 +273,89 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_wrapper)
+
+
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+class CsrfOriginMiddleware:
+    """Validate Origin/Referer on cookie-authenticated write requests (skipped for Bearer API clients)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method", "GET")).upper()
+        path = str(scope.get("path", ""))
+        if method not in _UNSAFE_METHODS or not path.startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        raw_headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1").strip()
+            for k, v in scope.get("headers", [])
+        }
+        # Pure Bearer token requests are immune to browser Cookie CSRF
+        if raw_headers.get("authorization", "").lower().startswith("bearer "):
+            await self.app(scope, receive, send)
+            return
+
+        settings = get_settings()
+        cookie_hdr = raw_headers.get("cookie", "")
+        has_auth_cookie = (
+            f"{settings.access_cookie_name}=" in cookie_hdr
+            or f"{settings.refresh_cookie_name}=" in cookie_hdr
+        )
+        if not has_auth_cookie:
+            await self.app(scope, receive, send)
+            return
+
+        origin = raw_headers.get("origin", "")
+        referer = raw_headers.get("referer", "")
+        check_url = origin or referer
+        if check_url:
+            from urllib.parse import urlparse
+
+            parsed = urlparse(check_url)
+            src_host = (parsed.netloc or "").lower()
+            req_host = (
+                raw_headers.get("x-forwarded-host", "").split(",")[0].strip()
+                if settings.trust_proxy_headers and raw_headers.get("x-forwarded-host")
+                else raw_headers.get("host", "")
+            ).lower()
+            allowed_hosts = {req_host}
+            for orig in settings.cors_origins:
+                p = urlparse(orig)
+                if p.netloc:
+                    allowed_hosts.add(p.netloc.lower())
+            if src_host and src_host not in allowed_hosts:
+                import json
+
+                req_id = scope.get("state", {}).get("request_id", "-")
+                payload = json.dumps(
+                    {
+                        "code": "CSRF_ORIGIN_MISMATCH",
+                        "message": "跨站请求来源被拒绝",
+                        "detail": "Origin/Referer mismatch",
+                        "request_id": req_id,
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 403,
+                        "headers": [
+                            (b"content-type", b"application/json; charset=utf-8"),
+                            (b"content-length", str(len(payload)).encode("ascii")),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": payload})
+                return
+
+        await self.app(scope, receive, send)

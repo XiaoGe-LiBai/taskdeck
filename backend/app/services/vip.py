@@ -28,11 +28,11 @@ DEFAULT_VIP_CONFIG: dict[int, dict[str, Any]] = {
     },
     1: {
         "key": "senior",
-        "code": "ACTIVE PRO",
-        "name": "高级会员",
+        "code": "PRO",
+        "name": "黄金会员",
         "slots": 3,
         "pay_bps": 9500,
-        "signin_mult": 1.25,
+        "signin_mult": 1.3,
         "days": 30,
         "price": 1990,
     },
@@ -42,13 +42,13 @@ DEFAULT_VIP_CONFIG: dict[int, dict[str, Any]] = {
         "name": "至尊会员",
         "slots": 10,
         "pay_bps": 9000,
-        "signin_mult": 1.5,
+        "signin_mult": 1.6,
         "days": 365,
         "price": 14900,
     },
 }
 
-DEFAULT_PERMANENT_SLOT_PRICE = 990
+DEFAULT_PERMANENT_SLOT_PRICE = 590
 DEFAULT_PERMANENT_SLOT_GRANT = 1
 
 

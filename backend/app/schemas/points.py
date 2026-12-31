@@ -12,6 +12,7 @@ class ProductItem(BaseModel):
     name: str
     description: str
     product_type: Literal["vip", "slot", "membership", "pack"]
+    target_vip_level: int = 0
     grant_value: int
     list_price: int
     pay_price: int
@@ -48,6 +49,9 @@ class PointsSummaryResponse(BaseModel):
     checked_in_today: bool
     streak_days: int
     today_reward: int | None = None
+    surprise_checked_in_today: bool = False
+    surprise_today_reward: int | None = None
+    surprise_pool: list[int] = Field(default_factory=list)
     daily_base_reward: int
     products: list[ProductItem]
     lucky_flip: MinigameStatus
@@ -72,6 +76,11 @@ class CheckinDayItem(BaseModel):
     checked: bool
     kind: str | None = None
     reward: int = 0
+    daily_done: bool = False
+    surprise_done: bool = False
+    daily_reward: int | None = None
+    surprise_reward: int | None = None
+    is_today: bool = False
 
 
 class CheckinCalendarResponse(BaseModel):

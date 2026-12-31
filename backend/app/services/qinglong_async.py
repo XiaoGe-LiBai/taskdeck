@@ -931,6 +931,65 @@ async def save_config_sh(
     )
 
 
+async def sync_env_ref(
+    endpoint_id: int | None,
+    env_name: str,
+    ref: str,
+    *,
+    action: Literal["add", "remove"] = "add",
+    comment: str = "",
+    client: httpx.AsyncClient | None = None,
+) -> tuple[bool, str]:
+    """Safely add or remove a ref inside a QingLong OpenAPI /open/envs variable (joined with '@')."""
+    clean_name = (env_name or "").strip()
+    clean_ref = (ref or "").strip()
+    if not clean_name or not clean_ref:
+        return False, "缺少环境变量名或账号标识"
+
+    # Use get_config_lock (separate from get_endpoint_lock used by _get_openapi_token) to avoid self-deadlock
+    lock = get_config_lock(endpoint_id)
+    async with lock:
+        try:
+            matches = await env_by_name(endpoint_id, clean_name, client=client)
+            existing = matches[0] if matches else None
+            cur_val = str(existing.get("value") or "").strip() if existing else ""
+            existing_id = int(existing["id"]) if existing and existing.get("id") is not None else None
+            parts = [p.strip() for p in cur_val.split("@") if p.strip()]
+            if action == "add":
+                if clean_ref not in parts:
+                    parts.append(clean_ref)
+                new_val = "@".join(parts)
+                await save_env(
+                    endpoint_id,
+                    clean_name,
+                    new_val,
+                    remarks=comment or (str(existing.get("remarks") or "") if existing else ""),
+                    env_id=existing_id,
+                    client=client,
+                )
+                return True, f"已同步至青龙环境变量 {clean_name}"
+            else:
+                new_parts = [p for p in parts if p != clean_ref]
+                if not existing:
+                    return True, f"青龙环境变量 {clean_name} 不存在，无需移除"
+                if not new_parts:
+                    for row in matches:
+                        if row.get("id") is not None:
+                            await delete_env(endpoint_id, int(row["id"]), client=client)
+                    return True, f"已从青龙环境变量移除并清理 {clean_name}"
+                await save_env(
+                    endpoint_id,
+                    clean_name,
+                    "@".join(new_parts),
+                    remarks=comment or str(existing.get("remarks") or ""),
+                    env_id=existing_id,
+                    client=client,
+                )
+                return True, f"已从青龙环境变量 {clean_name} 移除该账号"
+        except QingLongError as exc:
+            return False, f"青龙环境变量同步失败：{exc.message}"
+
+
 async def sync_config_sh_ref(
     endpoint_id: int,
     env_name: str,
@@ -967,4 +1026,456 @@ async def sync_config_sh_ref(
             return False, f"同步 config.sh 异常：{type(exc).__name__}"
 
 
+def write_config_sh_export_exact(
+    content: str,
+    env_name: str,
+    exact_value: str,
+    *,
+    comment: str = "",
+) -> tuple[str, bool]:
+    """Replace or insert `export ENV_NAME=...` with the exact aggregated value.
+
+    Removes the export line when `exact_value` is empty. Uses ANSI-C `$'...'` quoting
+    when `exact_value` contains newlines (e.g., YYB_SERVER).
+    """
+    import re
+
+    clean_env = env_name.strip()
+    if not clean_env:
+        return content, False
+
+    pattern = re.compile(
+        rf'^(?P<indent>[ \t]*)export[ \t]+{re.escape(clean_env)}=\$?(?P<quote>["\']?)(?P<val>.*?)(?P=quote)[ \t]*$'
+    )
+    eol = "\r\n" if "\r\n" in content else "\n"
+    lines = content.splitlines()
+    found_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if pattern.match(line):
+            found_idx = idx
+            break
+
+    if not exact_value:
+        if found_idx is None:
+            return content, False
+        lines.pop(found_idx)
+        trailing = eol if content.endswith(("\n", "\r\n")) else ""
+        return eol.join(lines) + trailing, True
+
+    export_line = build_inject_export_line(clean_env, exact_value)
+    if found_idx is not None:
+        if lines[found_idx].strip() == export_line.strip():
+            return content, False
+        m = pattern.match(lines[found_idx])
+        indent = m.group("indent") if m else ""
+        lines[found_idx] = f"{indent}{export_line}"
+        trailing = eol if content.endswith(("\n", "\r\n")) else ""
+        return eol.join(lines) + trailing, True
+
+    new_block: list[str] = []
+    if lines and lines[-1].strip() != "":
+        new_block.append("")
+    if comment.strip():
+        new_block.append(f"# {comment.strip()}")
+    new_block.append(export_line)
+    return eol.join(lines + new_block) + eol, True
+
+
+async def sync_config_sh_exact(
+    endpoint_id: int,
+    env_name: str,
+    exact_value: str,
+    *,
+    comment: str = "",
+    client: httpx.AsyncClient | None = None,
+) -> tuple[bool, str]:
+    """Atomically write exact aggregated value to QingLong config.sh under per-endpoint lock."""
+    lock = get_config_lock(endpoint_id)
+    async with lock:
+        try:
+            current = await read_config_sh(endpoint_id, client=client)
+            updated, changed = write_config_sh_export_exact(
+                current, env_name, exact_value, comment=comment
+            )
+            if not changed:
+                return True, f"config.sh 中 {env_name} 已是最新状态"
+            await save_config_sh(endpoint_id, updated, client=client)
+            return True, (
+                f"已更新 config.sh：{env_name}"
+                if exact_value
+                else f"已清理 config.sh：{env_name}"
+            )
+        except QingLongError as exc:
+            return False, f"同步 config.sh 失败：{exc.message}"
+        except Exception as exc:
+            return False, f"同步 config.sh 异常：{type(exc).__name__}"
+
+
+async def sync_env_exact(
+    endpoint_id: int | None,
+    env_name: str,
+    exact_value: str,
+    *,
+    comment: str = "",
+    client: httpx.AsyncClient | None = None,
+) -> tuple[bool, str]:
+    """Atomically write exact aggregated value to QingLong /open/envs under per-endpoint lock."""
+    clean_name = (env_name or "").strip()
+    if not clean_name:
+        return False, "缺少环境变量名"
+    # Use get_config_lock (separate from get_endpoint_lock used by _get_openapi_token) to avoid self-deadlock
+    lock = get_config_lock(endpoint_id)
+    async with lock:
+        try:
+            matches = await env_by_name(endpoint_id, clean_name, client=client)
+            existing = matches[0] if matches else None
+            existing_id = int(existing["id"]) if existing and existing.get("id") is not None else None
+            if not exact_value:
+                deleted_any = False
+                for row in matches:
+                    if row.get("id") is not None:
+                        await delete_env(endpoint_id, int(row["id"]), client=client)
+                        deleted_any = True
+                if deleted_any:
+                    return True, f"已清理青龙环境变量 {clean_name}"
+                return True, f"青龙环境变量 {clean_name} 无需清理"
+            await save_env(
+                endpoint_id,
+                clean_name,
+                exact_value,
+                remarks=comment or (str(existing.get("remarks") or "") if existing else ""),
+                env_id=existing_id,
+                client=client,
+            )
+            return True, f"已更新青龙环境变量 {clean_name}"
+        except QingLongError as exc:
+            return False, f"青龙环境变量同步失败：{exc.message}"
+
+
 check_connection = check_endpoint
+
+# ---------------------------------------------------------------------------
+# Per-activity command isolation (pre_run_command / post_run_command)
+# ---------------------------------------------------------------------------
+
+_ISO_START = "# taskdeck:isolated:start"
+_ISO_MAIN_START = "# taskdeck:main:start"
+_ISO_MAIN_END = "# taskdeck:main:end"
+_ISO_END = "# taskdeck:isolated:end"
+
+
+def derive_server_prefix(base_url: str | None) -> str:
+    """Derive host:port prefix from an endpoint base_url without hardcoding."""
+    raw = (base_url or "").strip()
+    if not raw:
+        return ""
+    if "://" in raw:
+        raw = raw.split("://", 1)[1]
+    return raw.split("/", 1)[0].strip()
+
+
+def build_yyb_server_lines(refs: Iterable[str], server_prefix: str) -> str:
+    """Build deduplicated newline-separated `prefix@external_ref` lines for YYB_SERVER."""
+    prefix = derive_server_prefix(server_prefix)
+    seen: set[str] = set()
+    lines: list[str] = []
+    for raw_ref in refs:
+        ref = (raw_ref or "").strip()
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        lines.append(f"{prefix}@{ref}" if prefix else ref)
+    return "\n".join(lines)
+
+
+def format_account_refs_value(
+    refs: Iterable[str],
+    *,
+    fmt: str = "at",
+    server_prefix: str = "",
+) -> str:
+    """Aggregate deduplicated bound account refs according to `inject_format`.
+
+    Supported formats:
+      - 'server_lines': newline-separated `{server_prefix}@{external_ref}`
+      - 'at': `@`-joined `{external_ref}`
+      - 'lines': newline-separated `{external_ref}`
+      - 'comma': `,`-joined `{external_ref}`
+    """
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for raw in refs:
+        val = (raw or "").strip()
+        if not val or val in seen:
+            continue
+        seen.add(val)
+        deduped.append(val)
+    if not deduped:
+        return ""
+    if fmt == "server_lines":
+        return build_yyb_server_lines(deduped, server_prefix)
+    if fmt == "lines":
+        return "\n".join(deduped)
+    if fmt == "comma":
+        return ",".join(deduped)
+    return "@".join(deduped)
+
+
+def build_inject_export_line(var_name: str, value: str) -> str:
+    """Emit a safe same-shell export line, using ANSI-C $'...' quoting for multiline values."""
+    import shlex
+
+    clean_var = (var_name or "").strip()
+    if not clean_var:
+        return ""
+    if "\n" in value:
+        escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+        return f"export {clean_var}=$'{escaped}'"
+    return f"export {clean_var}={shlex.quote(value)}"
+
+
+def render_command_placeholders(
+    template: str,
+    *,
+    project_key: str = "",
+    env_name: str = "",
+    yyb_account_ref: str = "",
+    yyb_server_lines: str = "",
+    endpoint_url: str = "",
+    ql_endpoint_id: int | str = "",
+) -> str:
+    """Safely substitute supported TaskDeck placeholders without breaking shell braces."""
+    replacements = {
+        "{project_key}": str(project_key or ""),
+        "{env_name}": str(env_name or ""),
+        "{yyb_account_ref}": str(yyb_account_ref or ""),
+        "{yyb_server_lines}": str(yyb_server_lines or ""),
+        "{endpoint_url}": str(endpoint_url or ""),
+        "{ql_endpoint_id}": str(ql_endpoint_id if ql_endpoint_id is not None else ""),
+    }
+    out = template
+    for token, value in replacements.items():
+        if token in out:
+            out = out.replace(token, value)
+    return out
+
+
+def strip_wrapped_cron_command(command: str) -> str:
+    """Extract the original main command if previously wrapped by TaskDeck."""
+    if _ISO_MAIN_START in command and _ISO_MAIN_END in command:
+        start = command.index(_ISO_MAIN_START) + len(_ISO_MAIN_START)
+        end = command.index(_ISO_MAIN_END, start)
+        return command[start:end].strip()
+    return command.strip()
+
+
+def parse_task_env_overrides(raw: str | None) -> list[tuple[str, str]]:
+    """Parse multiline KEY=VALUE pairs safely for per-task environment overrides."""
+    import re
+
+    if not raw:
+        return []
+    key_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+    pairs: list[tuple[str, str]] = []
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if (len(val) >= 2) and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+            val = val[1:-1]
+        if key_re.match(key):
+            pairs.append((key, val))
+    return pairs
+
+
+def mask_env_overrides_for_log(pairs: list[tuple[str, str]]) -> dict[str, str]:
+    """Return a log-safe mapping masking secrets/tokens/keys."""
+    sensitive = ("KEY", "TOKEN", "SECRET", "PASSWORD", "COOKIE")
+    masked: dict[str, str] = {}
+    for k, v in pairs:
+        upper = k.upper()
+        if any(tok in upper for tok in sensitive):
+            masked[k] = f"{v[:3]}***{v[-2:]}" if len(v) > 6 else "***"
+        else:
+            masked[k] = v
+    return masked
+
+
+def build_wrapped_cron_command(
+    main_command: str,
+    *,
+    task_env_overrides: str | None = None,
+    pre_run_command: str | None = None,
+    post_run_command: str | None = None,
+    pre_run_fail_abort: bool = True,
+) -> str:
+    """Wrap a QingLong cron command with same-shell env exports and idempotent pre/post hooks.
+
+    NOTE: Uses `{ ...; }` instead of subshell `( ... )` so `export` statements in
+    `pre_run_command` and `task_env_overrides` persist directly into `main_command`.
+    """
+    import shlex
+
+    clean_main = strip_wrapped_cron_command(main_command)
+    env_pairs = parse_task_env_overrides(task_env_overrides)
+    pre = (pre_run_command or "").strip()
+    post = (post_run_command or "").strip()
+    if not env_pairs and not pre and not post:
+        return clean_main
+
+    lines: list[str] = [_ISO_START, "__td_rc=0"]
+    if env_pairs:
+        lines.append("# task_env_overrides (same-shell)")
+        for key, val in env_pairs:
+            lines.append(f"export {key}={shlex.quote(val)}")
+
+    if pre:
+        lines.append("# pre_run_command (same-shell)")
+        if pre_run_fail_abort:
+            lines.extend(
+                [
+                    "if ! {",
+                    pre,
+                    "; }; then",
+                    "  __td_rc=$?",
+                    '  echo "[taskdeck] pre_run_command failed (rc=$__td_rc), aborting main task"',
+                    "else",
+                    _ISO_MAIN_START,
+                    clean_main,
+                    _ISO_MAIN_END,
+                    "  __td_rc=$?",
+                    "fi",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "{",
+                    pre,
+                    '; } || echo "[taskdeck] pre_run_command failed (rc=$?), continuing"',
+                    _ISO_MAIN_START,
+                    clean_main,
+                    _ISO_MAIN_END,
+                    "__td_rc=$?",
+                ]
+            )
+    else:
+        lines.extend(
+            [
+                _ISO_MAIN_START,
+                clean_main,
+                _ISO_MAIN_END,
+                "__td_rc=$?",
+            ]
+        )
+
+    if post:
+        lines.extend(
+            [
+                "# post_run_command (same-shell)",
+                "{",
+                post,
+                '; } || echo "[taskdeck] post_run_command failed (rc=$?)"',
+            ]
+        )
+
+    lines.append('exit "$__td_rc"')
+    lines.append(_ISO_END)
+    return "\n".join(lines)
+
+
+_WRITABLE_CRON_FIELDS = (
+    "id",
+    "name",
+    "command",
+    "schedule",
+    "labels",
+    "sub_id",
+    "extra_schedules",
+    "task_before",
+    "task_after",
+    "pre_command",
+    "post_command",
+    "allow_multiple_instances",
+    "work_dir",
+)
+
+
+def _pick_writable_cron_payload(cron_row: dict[str, Any]) -> dict[str, Any]:
+    """Filter a GET /open/crons row down to fields accepted by PUT /open/crons."""
+    out: dict[str, Any] = {}
+    for key in _WRITABLE_CRON_FIELDS:
+        if key in cron_row:
+            out[key] = cron_row[key]
+    return out
+
+
+async def apply_cron_command_isolation(
+    endpoint_id: int | None,
+    cron_row: dict[str, Any],
+    *,
+    task_env_overrides: str | None = None,
+    pre_run_command: str | None = None,
+    post_run_command: str | None = None,
+    pre_run_fail_abort: bool = True,
+    context: dict[str, Any] | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Apply same-shell env overrides and pre/post isolation commands to a QingLong cron task.
+
+    Prefers native `task_before`/`task_after` (QingLong >= 2.17) or `pre_command`/`post_command`
+    so the task's `command` stays clean; falls back to an idempotent same-shell wrapper otherwise.
+    """
+    import shlex
+
+    ctx = context or {}
+    env_rendered = (
+        render_command_placeholders(task_env_overrides, **ctx).strip()
+        if task_env_overrides and task_env_overrides.strip()
+        else ""
+    )
+    pre_rendered = (
+        render_command_placeholders(pre_run_command, **ctx).strip()
+        if pre_run_command and pre_run_command.strip()
+        else ""
+    )
+    post_rendered = (
+        render_command_placeholders(post_run_command, **ctx).strip()
+        if post_run_command and post_run_command.strip()
+        else ""
+    )
+
+    updated_row = _pick_writable_cron_payload(cron_row)
+    has_task_before_after = "task_before" in cron_row or "task_after" in cron_row
+    has_pre_post = "pre_command" in cron_row or "post_command" in cron_row
+
+    if has_task_before_after:
+        before_parts: list[str] = []
+        if env_rendered:
+            for key, val in parse_task_env_overrides(env_rendered):
+                before_parts.append(f"export {key}={shlex.quote(val)}")
+        if pre_rendered:
+            before_parts.append(pre_rendered)
+        updated_row["task_before"] = "\n".join(before_parts) or None
+        updated_row["task_after"] = post_rendered or None
+    elif not env_rendered and has_pre_post:
+        updated_row["pre_command"] = pre_rendered
+        updated_row["post_command"] = post_rendered
+    else:
+        orig_cmd = str(updated_row.get("command") or "")
+        updated_row["command"] = build_wrapped_cron_command(
+            orig_cmd,
+            task_env_overrides=env_rendered or None,
+            pre_run_command=pre_rendered or None,
+            post_run_command=post_rendered or None,
+            pre_run_fail_abort=pre_run_fail_abort,
+        )
+
+    return await update_cron(endpoint_id, updated_row, client=client)

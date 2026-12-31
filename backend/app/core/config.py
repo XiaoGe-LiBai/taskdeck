@@ -81,6 +81,22 @@ class Settings(BaseSettings):
     # Scheduler toggle (disable during pytest)
     enable_scheduler: bool = True
 
+    # SMTP email OTP settings (optional; never hardcode credentials)
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_sender: str = ""
+    smtp_use_ssl: bool | None = None
+    dev_otp_expose: bool = False
+
+    def smtp_configured(self) -> bool:
+        return bool(
+            self.smtp_host.strip()
+            and self.smtp_password.strip()
+            and (self.smtp_sender.strip() or self.smtp_user.strip())
+        )
+
     def resolved_secret_key(self) -> str:
         explicit = self.secret_key.strip()
         if explicit:

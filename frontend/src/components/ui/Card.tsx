@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { BlurText } from '@/components/animations/BlurText'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { cn } from '@/lib/utils'
 
@@ -51,12 +52,18 @@ export function EmptyState({
   action?: React.ReactNode
 }) {
   return (
-    <Card className="flex flex-col items-center justify-center py-14 text-center">
+    <Card className="motion-card-enter flex flex-col items-center justify-center py-14 text-center">
       <div className="flex size-12 items-center justify-center rounded-2xl bg-black/[0.04] text-ink-muted">
         {icon}
       </div>
       <MonoLabel className="mt-4 text-ink-faint">{code}</MonoLabel>
-      <h3 className="mt-2 text-base font-semibold text-ink">{title}</h3>
+      <h3 className="mt-2 min-h-[24px] text-base font-semibold text-ink">
+        {title.length <= 12 ? (
+          <BlurText text={title} delay={18} stepDuration={0.28} blur={4} distance={8} trigger="view" />
+        ) : (
+          title
+        )}
+      </h3>
       <p className="mt-1 max-w-sm text-sm text-ink-muted">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </Card>

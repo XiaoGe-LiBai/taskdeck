@@ -1,10 +1,14 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
   --color-bg: #F4F2EE;
   --color-bg-subtle: #ECE9E3;
   --color-surface: #FFFFFF;
+  --color-surface-soft: rgba(255, 255, 255, 0.82);
   --color-surface-glass: rgba(255, 255, 255, 0.88);
+  --color-modal-surface: #FFFFFF;
+  --color-modal-footer: #FAF9F6;
   --color-ink: #141414;
   --color-ink-muted: #6B6B70;
   --color-ink-faint: #9A9A9F;
@@ -41,6 +45,8 @@
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Consolas", "Liberation Mono", Menlo, monospace;
 
   --ease-vision: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -83,24 +89,56 @@
 .glass-card-hover:hover {
   border-color: var(--color-line-strong);
   box-shadow: var(--shadow-soft-hover);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .pill-primary {
+  overflow: hidden;
   background: linear-gradient(180deg, var(--color-pill-end) 0%, var(--color-pill) 100%);
   color: #FFFFFF;
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-pill);
-  transition: transform 200ms var(--ease-vision), opacity 200ms var(--ease-vision), filter 200ms var(--ease-vision);
+  transition:
+    transform 220ms var(--ease-spring),
+    box-shadow 220ms var(--ease-vision),
+    opacity 200ms var(--ease-vision),
+    filter 200ms var(--ease-vision);
+}
+
+.pill-primary:not(.absolute) {
+  position: relative;
+}
+
+.pill-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 80%
+  );
+  transform: translate3d(-120%, 0, 0);
+  transition: transform 520ms var(--ease-vision);
+}
+
+.pill-primary:hover:not(:disabled)::after {
+  transform: translate3d(120%, 0, 0);
 }
 
 .pill-primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  transform: translateY(-0.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 10px rgba(24, 24, 27, 0.18),
+    0 12px 24px -8px rgba(24, 24, 27, 0.28);
+  transform: translateY(-1.5px);
 }
 
 .pill-primary:active:not(:disabled) {
-  transform: translateY(0.5px) scale(0.99);
+  transform: translateY(0.5px) scale(0.975);
 }
 
 .pill-secondary {
@@ -109,12 +147,22 @@
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-pill);
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03);
-  transition: background-color 200ms var(--ease-vision), border-color 200ms var(--ease-vision), transform 200ms var(--ease-vision);
+  transition:
+    background-color 200ms var(--ease-vision),
+    border-color 200ms var(--ease-vision),
+    box-shadow 200ms var(--ease-vision),
+    transform 200ms var(--ease-vision);
 }
 
 .pill-secondary:hover:not(:disabled) {
   background: #FFFFFF;
   border-color: rgba(0, 0, 0, 0.18);
+  box-shadow: 0 3px 10px rgba(24, 24, 27, 0.06);
+  transform: translateY(-0.5px);
+}
+
+.pill-secondary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .pass-card {
@@ -156,6 +204,262 @@
   pointer-events: none;
 }
 
+/* Always-on restrained ambient motion layers for MembershipPassCard */
+.pass-card__ambient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pass-card__glow {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.pass-card__glow--violet {
+  top: -32%;
+  right: -14%;
+  width: 68%;
+  height: 92%;
+  background: radial-gradient(circle, rgba(124, 111, 214, 0.08) 0%, transparent 66%);
+  animation: pass-glow-drift-a 16s ease-in-out infinite alternate;
+}
+
+.pass-card__glow--amber {
+  bottom: -36%;
+  left: -12%;
+  width: 60%;
+  height: 86%;
+  background: radial-gradient(circle, rgba(197, 123, 56, 0.065) 0%, transparent 66%);
+  animation: pass-glow-drift-b 20s ease-in-out infinite alternate;
+}
+
+.pass-card__orbit {
+  position: absolute;
+  top: 50%;
+  right: -54px;
+  width: 240px;
+  height: 240px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pass-card__ring {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.pass-card__ring--outer {
+  width: 240px;
+  height: 240px;
+  animation: pass-orbit-cw 40s linear infinite;
+}
+
+.pass-card__ring--inner {
+  width: 160px;
+  height: 160px;
+  animation: pass-orbit-ccw 30s linear infinite;
+}
+
+.pass-card__sheen {
+  position: absolute;
+  inset: -10% -35%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.075) 48%,
+    rgba(196, 181, 253, 0.09) 52%,
+    transparent 62%
+  );
+  transform: translate3d(-100%, 0, 0) skewX(-16deg);
+  will-change: transform, opacity;
+  animation: pass-sheen-sweep 8s cubic-bezier(0.32, 0.04, 0.25, 1) infinite;
+}
+
+.pass-card__dot {
+  position: relative;
+  display: inline-flex;
+  width: 8px;
+  height: 8px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pass-card__dot-core {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #6AC49F;
+  animation: pass-dot-breathe 2.6s ease-in-out infinite;
+}
+
+.pass-card__dot-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgba(106, 196, 159, 0.45);
+  animation: pass-dot-halo 2.6s ease-in-out infinite;
+}
+
+.pass-card__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.52) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  will-change: transform;
+  animation: pass-bar-shimmer 3.2s linear infinite;
+}
+
+.pass-card__icon {
+  will-change: transform, opacity;
+  animation: pass-crown-float 4.8s ease-in-out infinite;
+}
+
+.pass-card__badge-glint {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.pass-card__badge-glint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.35) 50%,
+    transparent 80%
+  );
+  transform: translate3d(-140%, 0, 0);
+  animation: pass-badge-glint 9.5s ease-in-out infinite;
+}
+
+@keyframes pass-badge-glint {
+  0%, 78% {
+    transform: translate3d(-140%, 0, 0);
+    opacity: 0;
+  }
+  84% {
+    opacity: 1;
+  }
+  94%, 100% {
+    transform: translate3d(160%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes pass-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pass-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes pass-sheen-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0) skewX(-16deg);
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  42% {
+    transform: translate3d(110%, 0, 0) skewX(-16deg);
+    opacity: 1;
+  }
+  48%, 100% {
+    transform: translate3d(110%, 0, 0) skewX(-16deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pass-dot-breathe {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes pass-dot-halo {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes pass-bar-shimmer {
+  0% { transform: translate3d(-110%, 0, 0); }
+  100% { transform: translate3d(210%, 0, 0); }
+}
+
+@keyframes pass-crown-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(0, -1.5px, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes pass-glow-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.85; }
+  to { transform: translate3d(-10%, 12%, 0) scale(1.08); opacity: 1; }
+}
+
+@keyframes pass-glow-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
+  to { transform: translate3d(12%, -10%, 0) scale(1.06); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pass-card__ring,
+  .pass-card__sheen,
+  .pass-card__dot-core,
+  .pass-card__dot-ring,
+  .pass-card__bar::after,
+  .pass-card__icon,
+  .pass-card__badge-glint::after,
+  .pass-card__glow {
+    animation: none !important;
+  }
+  .pass-card__sheen,
+  .pass-card__badge-glint::after {
+    opacity: 0 !important;
+  }
+}
+
 .log-scroll::-webkit-scrollbar {
   width: 6px;
 }
@@ -191,4 +495,567 @@
 
 .mobile-dock-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* ---------------------------------------------------------------------------
+ * Unified Lightweight Motion System (200-300ms ease-out, GPU-composited)
+ * ------------------------------------------------------------------------- */
+
+@keyframes motion-fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.992);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes motion-modal-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes motion-modal-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes motion-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes motion-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes motion-route-bar {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.35);
+    opacity: 0.9;
+  }
+  60% {
+    transform: translate3d(0%, 0, 0) scaleX(0.85);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(100%, 0, 0) scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes motion-orb-drift-1 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+  }
+}
+
+@keyframes motion-orb-drift-2 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-4vw, -3vh, 0) scale(1.1);
+  }
+}
+
+@keyframes motion-theme-pop {
+  0% {
+    transform: rotate(-35deg) scale(0.75);
+    opacity: 0.4;
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes motion-log-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes motion-dot-breathe {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+@keyframes motion-month-next {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes motion-month-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes motion-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(1);
+  }
+}
+
+@keyframes motion-shake-x {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes motion-card-flip-pop {
+  0% {
+    transform: perspective(640px) rotateY(0deg) scale(1);
+  }
+  45% {
+    transform: perspective(640px) rotateY(90deg) scale(0.96);
+  }
+  100% {
+    transform: perspective(640px) rotateY(0deg) scale(1);
+  }
+}
+
+.motion-page-enter {
+  animation: motion-fade-slide-up 240ms var(--ease-snappy) backwards;
+}
+
+.motion-card-enter {
+  animation: motion-fade-slide-up 260ms var(--ease-vision) both;
+  animation-delay: calc(var(--stagger-index, 0) * 40ms);
+}
+
+.motion-list-stagger > * {
+  animation: motion-fade-slide-up 260ms var(--ease-vision) both;
+}
+.motion-list-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.motion-list-stagger > *:nth-child(2) { animation-delay: 35ms; }
+.motion-list-stagger > *:nth-child(3) { animation-delay: 70ms; }
+.motion-list-stagger > *:nth-child(4) { animation-delay: 105ms; }
+.motion-list-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.motion-list-stagger > *:nth-child(6) { animation-delay: 175ms; }
+.motion-list-stagger > *:nth-child(7) { animation-delay: 210ms; }
+.motion-list-stagger > *:nth-child(8) { animation-delay: 245ms; }
+.motion-list-stagger > *:nth-child(9) { animation-delay: 280ms; }
+.motion-list-stagger > *:nth-child(n+10) { animation-delay: 315ms; }
+
+.motion-modal-backdrop {
+  animation: motion-modal-bg-in 180ms ease-out both;
+}
+
+.motion-modal-panel {
+  animation: motion-modal-panel-in 240ms var(--ease-spring) both;
+}
+
+.motion-widget-enter {
+  animation: motion-toast-in 260ms var(--ease-spring) both;
+}
+
+.motion-toast-enter {
+  animation: motion-toast-in 260ms var(--ease-spring) both;
+}
+
+.toast-progress-bar {
+  transform-origin: left center;
+  animation: motion-toast-progress 3400ms linear forwards;
+}
+
+.route-progress-bar {
+  animation: motion-route-bar 560ms var(--ease-vision) forwards;
+}
+
+.theme-icon-pop {
+  animation: motion-theme-pop 280ms var(--ease-spring) both;
+}
+
+.nav-icon-spring {
+  transition: transform 220ms var(--ease-spring);
+}
+.group:hover .nav-icon-spring {
+  transform: scale(1.12) rotate(-4deg);
+}
+
+.brand-logo-mark {
+  transition: transform 260ms var(--ease-spring), box-shadow 260ms var(--ease-vision);
+}
+.group:hover .brand-logo-mark {
+  transform: scale(1.06) rotate(-5deg);
+}
+
+/* Subtle GPU-only ambient background aura (NextNapCatWebUI depth feel) */
+.ambient-aura-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: -1;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.ambient-orb--1 {
+  top: -12%;
+  left: -6%;
+  width: 46vw;
+  height: 46vw;
+  max-width: 640px;
+  max-height: 640px;
+  background: radial-gradient(circle, rgba(197, 123, 56, 0.065) 0%, transparent 68%);
+  animation: motion-orb-drift-1 22s ease-in-out infinite;
+}
+
+.ambient-orb--2 {
+  bottom: -16%;
+  right: -8%;
+  width: 50vw;
+  height: 50vw;
+  max-width: 700px;
+  max-height: 700px;
+  background: radial-gradient(circle, rgba(124, 111, 214, 0.06) 0%, transparent 68%);
+  animation: motion-orb-drift-2 26s ease-in-out infinite;
+}
+
+.ambient-orb--3 {
+  top: 38%;
+  left: 55%;
+  width: 34vw;
+  height: 34vw;
+  max-width: 480px;
+  max-height: 480px;
+  background: radial-gradient(circle, rgba(79, 154, 122, 0.045) 0%, transparent 70%);
+  animation: motion-orb-drift-1 30s ease-in-out infinite reverse;
+}
+
+html[data-theme="dark"] .ambient-orb--1 {
+  background: radial-gradient(circle, rgba(155, 144, 240, 0.085) 0%, transparent 68%);
+}
+html[data-theme="dark"] .ambient-orb--2 {
+  background: radial-gradient(circle, rgba(229, 160, 93, 0.065) 0%, transparent 68%);
+}
+html[data-theme="dark"] .ambient-orb--3 {
+  background: radial-gradient(circle, rgba(106, 196, 159, 0.06) 0%, transparent 70%);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ambient-orb--3 {
+    display: none;
+  }
+}
+
+.motion-log-enter {
+  animation: motion-log-in 200ms var(--ease-vision) both;
+}
+
+.motion-dot-breathe {
+  animation: motion-dot-breathe 2.2s ease-in-out infinite;
+}
+
+.motion-month-next {
+  animation: motion-month-next 220ms var(--ease-vision) both;
+}
+
+.motion-month-prev {
+  animation: motion-month-prev 220ms var(--ease-vision) both;
+}
+
+.motion-float-delta {
+  animation: motion-float-up 1100ms var(--ease-vision) forwards;
+}
+
+.motion-shake {
+  animation: motion-shake-x 320ms var(--ease-vision);
+}
+
+.motion-flip-pop {
+  animation: motion-card-flip-pop 380ms var(--ease-vision);
+}
+
+@keyframes motion-blur-text-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--bt-blur, 5px));
+    transform: translate3d(0, var(--bt-offset, -10px), 0);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.motion-blur-glyph {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+  animation: motion-blur-text-in var(--bt-dur, 320ms) var(--ease-vision) var(--bt-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-blur-glyph {
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Dark Theme ([data-theme="dark"]) — Linear / VisionOS Minimalist Slate
+ * ------------------------------------------------------------------------- */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #141416;
+  --color-bg-subtle: #1C1C20;
+  --color-surface: #1C1C20;
+  --color-surface-soft: rgba(28, 28, 32, 0.84);
+  --color-surface-glass: rgba(28, 28, 32, 0.9);
+  --color-modal-surface: #1B1B1F;
+  --color-modal-footer: #161619;
+  --color-ink: #F4F2EE;
+  --color-ink-muted: #A1A1AA;
+  --color-ink-faint: #71717A;
+
+  --color-pill: #F4F2EE;
+  --color-pill-end: #E4E1DB;
+
+  --color-line: rgba(255, 255, 255, 0.08);
+  --color-line-strong: rgba(255, 255, 255, 0.14);
+
+  --color-amber: #E5A05D;
+  --color-amber-soft: rgba(229, 160, 93, 0.16);
+  --color-sage: #6AC49F;
+  --color-sage-soft: rgba(106, 196, 159, 0.16);
+  --color-violet: #9B90F0;
+  --color-violet-soft: rgba(155, 144, 240, 0.16);
+  --color-rose: #E57A7A;
+  --color-rose-soft: rgba(229, 122, 122, 0.16);
+
+  --shadow-soft: 0 8px 30px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-soft-hover: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-pill:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-dock:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] body {
+  background-color: #141416;
+  background-image:
+    radial-gradient(60rem 40rem at 8% -10%, rgba(155, 144, 240, 0.07), transparent 65%),
+    radial-gradient(50rem 36rem at 92% 0%, rgba(229, 160, 93, 0.05), transparent 60%),
+    radial-gradient(55rem 42rem at 50% 105%, rgba(106, 196, 159, 0.05), transparent 65%);
+}
+
+html[data-theme="dark"] .pill-primary {
+  background: linear-gradient(180deg, #FFFFFF 0%, #ECE9E3 100%);
+  color: #141416;
+}
+
+html[data-theme="dark"] .pill-secondary {
+  background: rgba(34, 34, 39, 0.92);
+  color: #F4F2EE;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="dark"] .pill-secondary:hover:not(:disabled) {
+  background: rgba(44, 44, 50, 0.98);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+html[data-theme="dark"] .pass-card {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 18px 42px -16px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+/* Safe overrides for existing hardcoded light utility surfaces inside dark mode */
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .bg-white\/95,
+html[data-theme="dark"] .bg-white\/92,
+html[data-theme="dark"] .bg-white\/90,
+html[data-theme="dark"] .bg-white\/88,
+html[data-theme="dark"] .bg-white\/85,
+html[data-theme="dark"] .bg-white\/80,
+html[data-theme="dark"] .bg-white\/75,
+html[data-theme="dark"] .bg-white\/70 {
+  background-color: rgba(30, 30, 35, 0.92) !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  color: #F4F2EE;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #71717A;
+}
+
+html[data-theme="dark"] select option {
+  background-color: #1C1C20;
+  color: #F4F2EE;
+}
+
+html[data-theme="dark"] .hover\:bg-black\/\[0\.04\]:hover,
+html[data-theme="dark"] .hover\:bg-black\/\[0\.05\]:hover {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+html[data-theme="dark"] .border-black\/\[0\.06\],
+html[data-theme="dark"] .border-black\/\[0\.08\] {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] .bg-black\/\[0\.04\],
+html[data-theme="dark"] .bg-black\/\[0\.06\] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] .skeleton-block {
+  background: rgba(38, 38, 44, 0.9);
+}
+
+html[data-theme="dark"] .skeleton-block::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+}
+
+/* ---------------------------------------------------------------------------
+ * Smooth Theme Transition & View Transition API
+ * ------------------------------------------------------------------------- */
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning .glass-card,
+html.theme-transitioning .pill-primary,
+html.theme-transitioning .pill-secondary {
+  transition:
+    background-color 200ms ease-out,
+    color 200ms ease-out,
+    border-color 200ms ease-out,
+    box-shadow 200ms ease-out !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------------------------------------------------------------------------
+ * CSS Variable Appearance Tuning (Radius & Density — Admin Customizable)
+ * ------------------------------------------------------------------------- */
+html[data-radius="compact"] {
+  --radius-card: 14px;
+  --radius-card-sm: 10px;
+}
+
+html[data-radius="normal"] {
+  --radius-card: 24px;
+  --radius-card-sm: 18px;
+}
+
+html[data-radius="round"] {
+  --radius-card: 30px;
+  --radius-card-sm: 22px;
+}
+
+html[data-density="compact"] .glass-card {
+  --td-pad-scale: 0.82;
+}
+
+html[data-density="compact"] table th,
+html[data-density="compact"] table td {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+html[data-density="spacious"] table th,
+html[data-density="spacious"] table td {
+  padding-top: 0.95rem;
+  padding-bottom: 0.95rem;
 }

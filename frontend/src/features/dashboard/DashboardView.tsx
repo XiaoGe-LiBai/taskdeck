@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { DashboardResponse } from '@/lib/api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -6,6 +7,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Flame,
+  Gift,
   Megaphone,
   RefreshCw,
   Shield,
@@ -14,6 +16,8 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { getDashboard, performCheckIn } from '@/lib/api/sdk.gen'
+import { triggerCelebrateBurst } from '@/components/animations/ClickSpark'
+import { MagicBentoCard, MagicBentoGrid } from '@/components/bento/MagicBento'
 import { MembershipPassCard } from '@/components/bento/MembershipPassCard'
 import { useToast } from '@/components/Toast'
 import { Badge } from '@/components/ui/Badge'
@@ -40,6 +44,8 @@ export function DashboardView() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { push } = useToast()
+  const [deltaFeedback, setDeltaFeedback] = useState<{ id: number; amount: number } | null>(null)
+  const [shakeCount, setShakeCount] = useState(0)
 
   const query = useQuery({
     queryKey: ['dashboard'],
@@ -47,11 +53,12 @@ export function DashboardView() {
   })
 
   const checkInMutation = useMutation({
-    mutationFn: async () => unwrapOrThrow(await performCheckIn({ body: { kind: 'daily' } })),
-    onMutate: async () => {
+    mutationFn: async (kind: 'daily' | 'gamble') =>
+      unwrapOrThrow(await performCheckIn({ body: { kind } })),
+    onMutate: async (kind) => {
       await qc.cancelQueries({ queryKey: ['dashboard'] })
       const prev = qc.getQueryData<DashboardResponse>(['dashboard'])
-      if (prev && !prev.checked_in_today) {
+      if (prev && kind === 'daily' && !prev.checked_in_today) {
         const est = Math.floor(prev.daily_base_reward * prev.user.signin_mult)
         qc.setQueryData<DashboardResponse>(['dashboard'], {
           ...prev,
@@ -63,15 +70,26 @@ export function DashboardView() {
       }
       return { prev }
     },
-    onSuccess: (res) => {
-      push(res.message, 'sage')
+    onSuccess: (res, kind) => {
+      push(res.message, kind === 'gamble' && res.reward < 0 ? 'amber' : 'sage')
+      setDeltaFeedback({ id: Date.now(), amount: res.reward })
+      if (res.reward > 0) {
+        triggerCelebrateBurst()
+      }
+      if (res.reward < 0) {
+        setShakeCount((n) => n + 1)
+      }
       qc.setQueryData<DashboardResponse>(['dashboard'], (curr) =>
         curr
           ? {
               ...curr,
-              checked_in_today: true,
-              streak_days: res.streak_days,
-              today_reward: res.reward,
+              checked_in_today: kind === 'daily' ? true : curr.checked_in_today,
+              streak_days: kind === 'daily' ? res.streak_days : curr.streak_days,
+              today_reward: kind === 'daily' ? res.reward : curr.today_reward,
+              surprise_checked_in_today:
+                kind === 'gamble' ? true : curr.surprise_checked_in_today,
+              surprise_today_reward:
+                kind === 'gamble' ? res.reward : curr.surprise_today_reward,
               user: { ...curr.user, points_balance: res.balance },
             }
           : curr,
@@ -154,25 +172,43 @@ export function DashboardView() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-12">
+      <MagicBentoGrid glowColor="#18181B" spotlightRadius={300} className="grid gap-5 lg:grid-cols-12">
         <MembershipPassCard
           user={data.user}
           className="lg:col-span-7"
           onAction={() => navigate({ to: '/points' })}
         />
 
-        <Card interactive className="flex flex-col justify-between lg:col-span-5">
+        <MagicBentoCard
+          key={`checkin-card-${shakeCount}`}
+          interactive
+          glowColor="#C57B38"
+          className={
+            shakeCount > 0
+              ? 'motion-shake flex flex-col justify-between lg:col-span-5'
+              : 'flex flex-col justify-between lg:col-span-5'
+          }
+        >
           <CardHeaderMeta
-            eyebrow="DAILY CHECK-IN"
-            title={data.checked_in_today ? '今日已完成签到' : '领取今日积分'}
+            eyebrow="DAILY & SURPRISE CHECK-IN"
+            title={
+              data.checked_in_today && data.surprise_checked_in_today
+                ? '今日签到已全部完成'
+                : '每日签到与惊喜池'
+            }
             right={
-              <Badge tone={data.checked_in_today ? 'sage' : 'amber'} dot>
-                {data.checked_in_today ? 'SIGNED' : 'PENDING'}
+              <Badge
+                tone={
+                  data.checked_in_today && data.surprise_checked_in_today ? 'sage' : 'amber'
+                }
+                dot
+              >
+                {data.checked_in_today && data.surprise_checked_in_today ? 'ALL DONE' : 'READY'}
               </Badge>
             }
           />
 
-          <div className="my-5 flex items-end justify-between gap-4">
+          <div className="my-4 flex items-end justify-between gap-4">
             <div>
               <div className="flex items-center gap-1.5 text-ink-muted">
                 <Flame className="size-4 text-amber" />
@@ -186,41 +222,79 @@ export function DashboardView() {
               </div>
             </div>
 
-            <div className="text-right">
-              <MonoLabel>{data.checked_in_today ? 'TODAY REWARD' : 'BASE × MULT (FLOOR)'}</MonoLabel>
+            <div className="relative text-right">
+              {deltaFeedback && (
+                <span
+                  key={deltaFeedback.id}
+                  className={`motion-float-delta pointer-events-none absolute -top-5 right-0 font-mono text-sm font-semibold tabular-nums ${
+                    deltaFeedback.amount < 0 ? 'text-rose' : 'text-sage'
+                  }`}
+                >
+                  {deltaFeedback.amount >= 0 ? '+' : ''}
+                  {formatPoints(deltaFeedback.amount)} PTS
+                </span>
+              )}
+              <MonoLabel>{data.checked_in_today ? 'DAILY REWARD' : 'EST. DAILY'}</MonoLabel>
               <div className="mt-1 font-mono text-lg font-medium tabular-nums text-ink">
                 {data.checked_in_today
                   ? `+${formatPoints(data.today_reward ?? 0)}`
                   : `+${formatPoints(estReward)}`}
               </div>
-              <div className="mt-0.5 text-[10px] text-ink-faint">
-                含连签加成按 VIP {data.user.signin_mult}x 向下取整
-              </div>
+              {data.surprise_checked_in_today && (
+                <div
+                  className={`mt-0.5 font-mono text-[11px] ${
+                    (data.surprise_today_reward ?? 0) < 0 ? 'text-rose' : 'text-sage'
+                  }`}
+                >
+                  惊喜 {(data.surprise_today_reward ?? 0) >= 0 ? '+' : ''}
+                  {formatPoints(data.surprise_today_reward ?? 0)}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {data.checked_in_today ? (
-              <PillButton variant="sage" className="flex-1" onClick={() => navigate({ to: '/points' })}>
+          <div className="mb-3 rounded-2xl border border-amber/20 bg-amber-soft/70 px-3 py-2 text-[11px] leading-relaxed text-amber">
+            日常签到与惊喜签到每日仅限二选一；惊喜签到可能扣分，余额不足按 0 兜底，自愿参与。
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <PillButton
+              variant={data.checked_in_today ? 'sage' : 'primary'}
+              className="flex-1"
+              disabled={
+                data.checked_in_today ||
+                Boolean(data.surprise_checked_in_today) ||
+                checkInMutation.isPending
+              }
+              onClick={() => checkInMutation.mutate('daily')}
+            >
+              {data.checked_in_today ? (
                 <CheckCircle2 className="size-4" />
-                查看签到日历
-              </PillButton>
-            ) : (
-              <PillButton
-                className="flex-1"
-                disabled={checkInMutation.isPending}
-                onClick={() => checkInMutation.mutate()}
-              >
+              ) : (
                 <Sparkles className="size-4" />
-                {checkInMutation.isPending ? '签到中…' : '立即签到'}
-              </PillButton>
-            )}
-            <PillButton variant="secondary" onClick={() => navigate({ to: '/points' })}>
-              积分中心
+              )}
+              {data.checked_in_today
+                ? '日常已签'
+                : checkInMutation.isPending
+                  ? '签到中…'
+                  : '日常签到'}
+            </PillButton>
+            <PillButton
+              variant="secondary"
+              className="flex-1"
+              disabled={
+                data.checked_in_today ||
+                Boolean(data.surprise_checked_in_today) ||
+                checkInMutation.isPending
+              }
+              onClick={() => checkInMutation.mutate('gamble')}
+            >
+              <Gift className="size-4" />
+              {data.surprise_checked_in_today ? '惊喜已签' : '惊喜签到'}
             </PillButton>
           </div>
-        </Card>
-      </div>
+        </MagicBentoCard>
+      </MagicBentoGrid>
 
       {announcements.length > 0 && (
         <Card className="p-5">
@@ -255,19 +329,25 @@ export function DashboardView() {
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-5">
           <CardHeaderMeta
-            eyebrow="SLOTS & INTEGRATIONS"
-            title="车位与节点状态"
+            eyebrow={isAdmin ? 'SLOTS & INTEGRATIONS' : 'ACCOUNT OVERVIEW'}
+            title={isAdmin ? '车位与节点状态' : '我的车位与活动'}
             right={
-              <Badge
-                tone={data.runtime_state === 'ACTIVE' || data.runtime_state === 'RUNNING' ? 'sage' : 'amber'}
-                dot
-              >
-                {data.runtime_state}
-              </Badge>
+              isAdmin ? (
+                <Badge
+                  tone={
+                    data.runtime_state === 'ACTIVE' || data.runtime_state === 'RUNNING'
+                      ? 'sage'
+                      : 'amber'
+                  }
+                  dot
+                >
+                  {data.runtime_state}
+                </Badge>
+              ) : undefined
             }
           />
 
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <div className={isAdmin ? 'mt-5 grid grid-cols-3 gap-3' : 'mt-5 grid grid-cols-2 gap-3'}>
             <div className="rounded-[18px] border border-line bg-bg/70 p-3.5">
               <MonoLabel className="text-[10px]">SLOTS</MonoLabel>
               <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-ink">
@@ -277,13 +357,15 @@ export function DashboardView() {
                 永久 {data.user.slot_total}
               </div>
             </div>
-            <div className="rounded-[18px] border border-line bg-bg/70 p-3.5">
-              <MonoLabel className="text-[10px]">JOBS</MonoLabel>
-              <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-ink">
-                {data.active_jobs}/{data.total_jobs}
+            {isAdmin && (
+              <div className="rounded-[18px] border border-line bg-bg/70 p-3.5">
+                <MonoLabel className="text-[10px]">JOBS</MonoLabel>
+                <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-ink">
+                  {data.active_jobs}/{data.total_jobs}
+                </div>
+                <div className="mt-0.5 text-[10px] text-ink-faint">{data.scheduler_status}</div>
               </div>
-              <div className="mt-0.5 text-[10px] text-ink-faint">{data.scheduler_status}</div>
-            </div>
+            )}
             <div className="rounded-[18px] border border-line bg-bg/70 p-3.5">
               <MonoLabel className="text-[10px]">ENROLLED</MonoLabel>
               <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-ink">
@@ -293,24 +375,26 @@ export function DashboardView() {
             </div>
           </div>
 
-          <div className="mt-4 flex flex-col gap-2">
-            {data.integrations.map((intg) => (
-              <div
-                key={intg.key}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-white/75 px-3.5 py-2.5"
-              >
-                <div className="min-w-0">
-                  <MonoLabel className="block text-[10px] text-ink">{intg.label}</MonoLabel>
-                  <div className="mt-0.5 truncate text-[11px] text-ink-muted">{intg.detail}</div>
+          {isAdmin && data.integrations.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2">
+              {data.integrations.map((intg) => (
+                <div
+                  key={intg.key}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-white/75 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <MonoLabel className="block text-[10px] text-ink">{intg.label}</MonoLabel>
+                    <div className="mt-0.5 truncate text-[11px] text-ink-muted">{intg.detail}</div>
+                  </div>
+                  <Badge tone={integrationTone(intg.status)} dot>
+                    {intg.status.toUpperCase()}
+                  </Badge>
                 </div>
-                <Badge tone={integrationTone(intg.status)} dot>
-                  {intg.status.toUpperCase()}
-                </Badge>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
-          {hasStandbyOrDegraded && (
+          {isAdmin && hasStandbyOrDegraded && (
             <div className="mt-3 rounded-2xl border border-amber/20 bg-amber-soft px-3.5 py-2 text-[11px] text-amber">
               部分上游端点处于 STANDBY / DEGRADED 状态，签到与积分主流程可正常使用。
             </div>
@@ -329,10 +413,10 @@ export function DashboardView() {
               <PillButton
                 variant="primary"
                 className="flex-1"
-                onClick={() => navigate({ to: '/admin/runtime' })}
+                onClick={() => navigate({ to: '/admin/endpoints' })}
               >
                 <Shield className="size-4" />
-                运行控制台
+                服务节点
               </PillButton>
             )}
           </div>
@@ -413,21 +497,20 @@ export function DashboardView() {
         </Card>
       </div>
 
+      {isAdmin && (
       <Card>
         <CardHeaderMeta
           eyebrow="RECENT EVENTS"
           title="最近运行动态"
           right={
-            isAdmin ? (
-              <button
-                type="button"
-                onClick={() => navigate({ to: '/admin/runtime' })}
-                className="inline-flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase transition-colors hover:text-ink cursor-pointer"
-              >
-                <Terminal className="size-3.5" />
-                VIEW SSE STREAM →
-              </button>
-            ) : undefined
+            <button
+              type="button"
+              onClick={() => navigate({ to: '/admin/runtime' })}
+              className="inline-flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase transition-colors hover:text-ink cursor-pointer"
+            >
+              <Terminal className="size-3.5" />
+              VIEW SSE STREAM →
+            </button>
           }
         />
         {data.recent_logs && data.recent_logs.length > 0 ? (
@@ -464,6 +547,7 @@ export function DashboardView() {
           </div>
         )}
       </Card>
+      )}
     </div>
   )
 }

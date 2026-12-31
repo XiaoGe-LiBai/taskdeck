@@ -21,10 +21,11 @@ class ActivityItem(BaseModel):
     category: str
     name: str
     description: str
-    bind_type: Literal["yyb_qr", "env", "direct"]
+    bind_type: Literal["yyb_qr", "env", "config"]
     env_name: str
     endpoint_id: int | None = None
     ql_endpoint_id: int | None = None
+    ql_sync_mode: Literal["config", "env", "task"] = "config"
     points_cost: int
     pay_points_cost: int
     priority_cost: int
@@ -39,6 +40,7 @@ class ActivityItem(BaseModel):
     enrollment_status: str | None = None
     priority_weight: int = 0
     bound_account_id: int | None = None
+    selected_bound_account_ids: list[int] = Field(default_factory=list)
     preferences: ActivityPreferences
     last_run_at: str | None = None
 
@@ -54,6 +56,11 @@ class ActivityEnrollRequest(BaseModel):
     preferences: ActivityPreferences | None = None
     use_priority: bool = False
     bound_account_id: int | None = None
+    bound_account_ids: list[int] | None = None
+
+
+class ActivityAccountsUpdateRequest(BaseModel):
+    bound_account_ids: list[int] = Field(default_factory=list)
 
 
 class ActivityEnrollResponse(BaseModel):
@@ -83,9 +90,14 @@ class YybProxyConfig(BaseModel):
     refresh_ahead_minutes: int = Field(default=0, ge=0, le=1440)
 
 
+YybScanChannel = Literal["yyb", "pcmgr", "gameassist"]
+
+
 class YybQrStartRequest(BaseModel):
     endpoint_id: int | None = None
     project_id: int | None = None
+    scan_channel: YybScanChannel | None = None
+    rebind_account_id: int | None = None
     proxy: YybProxyConfig | None = None
 
 
@@ -93,6 +105,11 @@ class YybQrStartResponse(BaseModel):
     session_id: str
     endpoint_id: int
     project_id: int | None = None
+    scan_channel: YybScanChannel = "pcmgr"
+    effective_channel: str = ""
+    channel_mode: str = "container_default"
+    channel_forwarded: bool = False
+    channel_message: str = ""
     status: Literal["waiting", "scanned", "confirmed", "expired", "cancelled", "failed"]
     qr_image_url: str
     events_url: str
@@ -103,6 +120,10 @@ class YybQrStartResponse(BaseModel):
 class YybQrStatusResponse(BaseModel):
     session_id: str
     status: Literal["waiting", "scanned", "confirmed", "expired", "cancelled", "failed"]
+    scan_channel: str = ""
+    effective_channel: str = ""
+    channel_mode: str = "container_default"
+    channel_forwarded: bool = False
     external_ref: str | None = None
     nickname: str | None = None
     bound_account_id: int | None = None

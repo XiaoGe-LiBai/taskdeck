@@ -93,22 +93,29 @@ def ensure_seed(db: Session) -> None:
             ("tagline", "极简运营与自动化托管控制台", "站点副标题"),
             ("checkin_base_reward", "100", "每日签到基础积分（分）"),
             ("checkin_streak_bonuses", "[0, 0, 20, 30, 50, 80, 120]", "连续签到阶梯奖励（分）"),
-            ("checkin_surprise_pool", "[0, 0, 50, 100, 150, 200]", "惊喜签到奖池（非负，分）"),
+            ("checkin_surprise_pool", "[-50, -35, 0, 35, 50, 70]", "惊喜签到奖池（分，允许正负与 0，扣分按余额兜底不为负）"),
+            ("default_user_slots", "2", "新注册普通用户默认基础车位"),
             ("lucky_flip_daily_limit", "3", "幸运翻牌每日次数上限"),
             ("lucky_flip_cooldown_seconds", "30", "幸运翻牌冷却秒数"),
             ("lucky_flip_max_single_reward", "150", "幸运翻牌单次最高奖励（分）"),
             ("lucky_flip_daily_cap", "300", "幸运翻牌每日累计奖励上限（分）"),
-            ("vip1_days", "30", "VIP1 默认时长（天）"),
-            ("vip1_price", "1990", "VIP1 积分售价（分）"),
-            ("vip1_signin_mult", "1.25", "VIP1 每日签到倍率"),
+            ("vip1_signin_mult", "1.3", "VIP1 每日签到倍率"),
             ("vip1_pay_bps", "9500", "VIP1 支付折扣基点（9500 = 95折）"),
             ("vip1_slots", "3", "VIP1 附赠额外车位"),
-            ("vip2_days", "365", "VIP2 默认时长（天）"),
-            ("vip2_price", "14900", "VIP2 积分售价（分）"),
-            ("vip2_signin_mult", "1.5", "VIP2 每日签到倍率"),
+            ("vip2_signin_mult", "1.6", "VIP2 每日签到倍率"),
             ("vip2_pay_bps", "9000", "VIP2 支付折扣基点（9000 = 9折）"),
             ("vip2_slots", "10", "VIP2 附赠额外车位"),
-            ("slot_price", "990", "永久车位单价（分）"),
+            ("vip1_flip_daily_limit", "4", "VIP1 幸运翻牌每日次数上限"),
+            ("vip2_flip_daily_limit", "5", "VIP2 幸运翻牌每日次数上限"),
+            (
+                "yyb_scan_product_map",
+                '{"yyb":"appstore","pcmgr":"pcmgr","gameassist":"gameassist"}',
+                "应用宝扫码渠道与上游 product 参数映射（JSON）",
+            ),
+            ("invite_code_required", "false", "注册是否必填邀请码（true / false）"),
+            ("email_domain_mode", "all", "注册邮箱后缀策略（all | whitelist | blacklist）"),
+            ("email_domain_whitelist", "", "允许注册的邮箱后缀白名单（逗号或换行分隔）"),
+            ("email_domain_blacklist", "", "禁止注册的邮箱后缀黑名单（逗号或换行分隔）"),
         ]
         for key, val, desc in defaults:
             _ensure_setting(db, key, val, desc)
@@ -122,8 +129,9 @@ def ensure_seed(db: Session) -> None:
                     Product(
                         code="vip-month",
                         name="Pro 月度通行证",
-                        description="30 天高级会员 · +3 托管车位 · 签到 1.25x · 活动 95 折",
+                        description="30 天黄金会员 · +3 托管车位 · 签到 1.3x · 活动 95 折 · 翻牌 4 次/日",
                         product_type="vip",
+                        target_vip_level=1,
                         grant_value=30,
                         points_price=1990,
                         badge="POPULAR",
@@ -134,8 +142,9 @@ def ensure_seed(db: Session) -> None:
                     Product(
                         code="vip-year",
                         name="Supreme 年度通行证",
-                        description="365 天至尊会员 · +10 托管车位 · 签到 1.5x · 活动 9 折",
+                        description="365 天至尊会员 · +10 托管车位 · 签到 1.6x · 活动 9 折 · 翻牌 5 次/日",
                         product_type="vip",
+                        target_vip_level=2,
                         grant_value=365,
                         points_price=14900,
                         badge="BEST VALUE",
@@ -148,8 +157,9 @@ def ensure_seed(db: Session) -> None:
                         name="永久车位 +1",
                         description="永久增加 1 个托管账号车位，不受会员过期回收",
                         product_type="slot",
+                        target_vip_level=0,
                         grant_value=1,
-                        points_price=990,
+                        points_price=590,
                         badge="CAPACITY",
                         sort_order=3,
                         status="enabled",
@@ -158,94 +168,15 @@ def ensure_seed(db: Session) -> None:
                 ]
             )
 
-        # 4. Default activities (QingLong & YYB)
-        project_count = db.scalar(select(func.count(Project.id))) or 0
-        if project_count == 0:
-            now_ts = utc_iso()
-            db.add_all(
-                [
-                    Project(
-                        project_key="yyb:keepalive",
-                        channel="yyb",
-                        category="daily",
-                        name="应用宝每日会话保活",
-                        description="自动维护应用宝扫码授权账号会话活性与每日签到福利。",
-                        bind_type="yyb_qr",
-                        env_name="",
-                        points_cost=0,
-                        priority_cost=0,
-                        reward_hint="日常保活",
-                        schedule_hint="DAILY 08:30",
-                        min_vip_level=0,
-                        status="enabled",
-                        featured=True,
-                        sort_order=1,
-                        created_at=now_ts,
-                    ),
-                    Project(
-                        project_key="yyb:wxapp-code",
-                        channel="yyb",
-                        category="snipe",
-                        name="应用宝限时福利抢兑",
-                        description="基于绑定应用宝账号定时检测并提交限时任务兑换，支持优先队列加权。",
-                        bind_type="yyb_qr",
-                        env_name="",
-                        points_cost=100,
-                        priority_cost=50,
-                        reward_hint="限时福利",
-                        schedule_hint="DAILY 10:00",
-                        min_vip_level=0,
-                        status="enabled",
-                        featured=True,
-                        sort_order=2,
-                        created_at=now_ts,
-                    ),
-                    Project(
-                        project_key="qinglong:env-checkin",
-                        channel="qinglong",
-                        category="daily",
-                        name="青龙环境变量每日任务",
-                        description="自动将绑定凭证同步至青龙环境变量并触发每日定时任务。",
-                        bind_type="env",
-                        env_name="TD_COOKIE",
-                        points_cost=0,
-                        priority_cost=0,
-                        reward_hint="自动签到",
-                        schedule_hint="DAILY 09:00",
-                        min_vip_level=0,
-                        status="enabled",
-                        featured=True,
-                        sort_order=3,
-                        created_at=now_ts,
-                    ),
-                    Project(
-                        project_key="qinglong:cron-sync",
-                        channel="qinglong",
-                        category="custom",
-                        name="青龙高阶定时脚本托管",
-                        description="面向活跃会员的青龙多节点定时任务编排与优先调度服务。",
-                        bind_type="direct",
-                        env_name="",
-                        points_cost=50,
-                        priority_cost=30,
-                        reward_hint="高阶托管",
-                        schedule_hint="CRON 2H",
-                        min_vip_level=0,
-                        status="enabled",
-                        featured=False,
-                        sort_order=4,
-                        created_at=now_ts,
-                    ),
-                ]
-            )
+        # 4. Real activities are created explicitly by admins (no demo/cron seed projects).
 
         # 5. Initial announcement
         ann_count = db.scalar(select(func.count(Announcement.id))) or 0
         if ann_count == 0:
             db.add(
                 Announcement(
-                    title="TaskDeck v2 控制台上线",
-                    content="已启用 Argon2id 安全认证、HKDF 凭据加密、SQLite WAL 原子账本与实时 SSE 通道。",
+                    title="欢迎使用托管鸭控制台",
+                    content="每日可分别参与日常签到与惊喜签到，绑定账号后即可在活动中心一键报名参与。",
                     published_at=utc_iso(),
                 )
             )

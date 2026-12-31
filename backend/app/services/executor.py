@@ -12,8 +12,10 @@ import httpx
 from sqlalchemy import select
 
 from app.core.db import atomic_write_tx, run_in_db, utc_iso
+from app.core.redact import redact_text
 from app.models import RuntimeJob, ServiceEndpoint, TaskRun
-from app.services import qinglong_async, yyb_async
+from app.services import daidai_async, qinglong_async, yyb_async
+from app.services.daidai_async import DaidaiError
 from app.services.events import event_bus
 from app.services.ledger import record_job_log
 from app.services.notify import notification_service
@@ -393,8 +395,10 @@ class LocalAsyncExecutor(TaskExecutor):
                 run_row.finished_at = finished_ts
                 run_row.duration_ms = duration_ms
                 run_row.status = run_status
-                run_row.output_excerpt = output_excerpt[:2000]
-                run_row.error_summary = error_summary[:1000]
+                safe_output = redact_text(output_excerpt)[:2000]
+                safe_error = redact_text(error_summary)[:1000]
+                run_row.output_excerpt = safe_output
+                run_row.error_summary = safe_error
 
                 job = db.get(RuntimeJob, start_snap.job_id)
                 job_name = start_snap.job_name
@@ -402,7 +406,7 @@ class LocalAsyncExecutor(TaskExecutor):
                     job_name = job.name
                     job.last_run_at = finished_ts
                     job.last_duration_ms = duration_ms
-                    job.last_summary = (output_excerpt or error_summary)[:500]
+                    job.last_summary = (safe_output or safe_error)[:500]
                     if run_status == "success":
                         job.status = "active" if job.enabled else "disabled"
                         job.success_count = int(job.success_count or 0) + 1
@@ -413,7 +417,7 @@ class LocalAsyncExecutor(TaskExecutor):
                         job.fail_count = int(job.fail_count or 0) + 1
 
                 level = "OK" if run_status == "success" else ("WARN" if run_status == "skipped" else "ERR")
-                summary_text = output_excerpt or error_summary or run_status
+                summary_text = safe_output or safe_error or run_status
                 log_row = record_job_log(
                     db,
                     f"[{job_name}] {summary_text}（{duration_ms}ms）",
@@ -422,6 +426,13 @@ class LocalAsyncExecutor(TaskExecutor):
                     job_key=start_snap.job_key,
                     job_id=start_snap.job_id,
                 )
+                if run_status == "failed":
+                    self._notify_admins_task_failed_tx(
+                        db,
+                        job_key=start_snap.job_key,
+                        job_name=job_name,
+                        error_summary=safe_error or "任务执行失败",
+                    )
                 db.flush()
                 db.refresh(run_row)
                 return _FinishSnapshot(
@@ -434,6 +445,48 @@ class LocalAsyncExecutor(TaskExecutor):
                 )
 
         return await run_in_db(_write)
+
+    @staticmethod
+    def _notify_admins_task_failed_tx(
+        db,
+        *,
+        job_key: str,
+        job_name: str,
+        error_summary: str,
+    ) -> None:
+        """Persist task_failed notification for admin users with 1-hour per-job_key dedup."""
+        from datetime import timedelta
+
+        from app.api.notifications import push_notification
+        from app.core.db import utc_now
+        from app.models import Notification, User
+
+        cutoff = utc_iso(utc_now() - timedelta(hours=1))
+        ref_id = f"task_failed:{job_key}"
+        admins = db.scalars(
+            select(User).where(User.role == "admin", User.status == "normal")
+        ).all()
+        for adm in admins:
+            recent = db.scalar(
+                select(Notification.id)
+                .where(
+                    Notification.user_id == adm.id,
+                    Notification.kind == "task_failed",
+                    Notification.ref_id == ref_id,
+                    Notification.created_at >= cutoff,
+                )
+                .limit(1)
+            )
+            if recent is not None:
+                continue
+            push_notification(
+                db,
+                adm.id,
+                kind="task_failed",
+                title=f"调度任务失败：{job_name}",
+                body=error_summary[:200],
+                ref_id=ref_id,
+            )
 
     async def _execute_payload(
         self,
@@ -470,6 +523,23 @@ class LocalAsyncExecutor(TaskExecutor):
                         return "skipped", exc.message, ""
                     return "failed", "", exc.message
 
+            if job_key == "daidai.sync_tasks" or channel == "daidai":
+                ep_id = await self._resolve_endpoint_id("daidai", endpoint_id)
+                if ep_id is None:
+                    return "skipped", "呆呆面板端点未配置或已禁用（STANDBY），跳过同步", ""
+                try:
+                    envs = await daidai_async.list_envs(ep_id, client=http_client)
+                    tasks = await daidai_async.list_tasks(ep_id, client=http_client)
+                    return (
+                        "success",
+                        f"已同步呆呆面板环境变量 {len(envs)} 条、定时任务 {len(tasks)} 条",
+                        "",
+                    )
+                except DaidaiError as exc:
+                    if exc.code in ("DAIDAI_STANDBY", "DAIDAI_DISABLED"):
+                        return "skipped", exc.message, ""
+                    return "failed", "", exc.message
+
             if job_key == "yyb.keepalive" or channel == "yyb":
                 ep_id = await self._resolve_endpoint_id("yyb", endpoint_id)
                 if ep_id is None:
@@ -492,7 +562,7 @@ class LocalAsyncExecutor(TaskExecutor):
 
     async def _resolve_endpoint_id(
         self,
-        kind: Literal["qinglong", "yyb"],
+        kind: Literal["qinglong", "daidai", "yyb"],
         endpoint_id: int | None,
     ) -> int | None:
         def _read(db) -> int | None:

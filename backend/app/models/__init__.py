@@ -1,8 +1,11 @@
 from app.models.entities import (
     Announcement,
+    ActivityResult,
     AuditLog,
+    Notification,
     Card,
     CheckinRecord,
+    EmailVerificationCode,
     EmailWhitelist,
     InviteCode,
     JobLog,
@@ -23,9 +26,12 @@ from app.models.entities import (
 
 __all__ = [
     "Announcement",
+    "ActivityResult",
     "AuditLog",
+    "Notification",
     "Card",
     "CheckinRecord",
+    "EmailVerificationCode",
     "EmailWhitelist",
     "InviteCode",
     "JobLog",

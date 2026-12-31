@@ -118,3 +118,102 @@ class LoginRateLimiter:
 
 
 login_rate_limiter = LoginRateLimiter()
+
+
+class OtpRateLimiter:
+    """Sliding-window OTP send limiter: 60s email cooldown, 10/h per email, 20/h per IP."""
+
+    def __init__(
+        self,
+        *,
+        email_cooldown_seconds: int = 60,
+        email_window_seconds: int = 3600,
+        email_max_per_window: int = 10,
+        ip_window_seconds: int = 3600,
+        ip_max_per_window: int = 20,
+    ) -> None:
+        self.email_cooldown_seconds = email_cooldown_seconds
+        self.email_window_seconds = email_window_seconds
+        self.email_max_per_window = email_max_per_window
+        self.ip_window_seconds = ip_window_seconds
+        self.ip_max_per_window = ip_max_per_window
+        self._lock = threading.Lock()
+        self._email_hits: dict[str, deque[float]] = {}
+        self._ip_hits: dict[str, deque[float]] = {}
+
+    def _prune(self, hits: deque[float], cutoff: float) -> None:
+        while hits and hits[0] <= cutoff:
+            hits.popleft()
+
+    def ensure_and_record(self, ip: str, email: str) -> None:
+        ip_key = ip.strip() or "unknown"
+        email_key = email.strip().lower()
+        now = time.monotonic()
+
+        with self._lock:
+            e_hits = self._email_hits.setdefault(email_key, deque())
+            self._prune(e_hits, now - self.email_window_seconds)
+            if e_hits:
+                elapsed = now - e_hits[-1]
+                if elapsed < self.email_cooldown_seconds:
+                    retry_after = max(1, int(math.ceil(self.email_cooldown_seconds - elapsed)))
+                    raise AppError(
+                        status_code=429,
+                        code="OTP_RATE_LIMITED",
+                        message=f"发送过于频繁，请在 {retry_after} 秒后重试",
+                        headers={"Retry-After": str(retry_after)},
+                    )
+            if len(e_hits) >= self.email_max_per_window:
+                retry_after = max(
+                    1, int(math.ceil(self.email_window_seconds - (now - e_hits[0])))
+                )
+                raise AppError(
+                    status_code=429,
+                    code="OTP_RATE_LIMITED",
+                    message=f"该邮箱请求验证码次数过多，请在 {retry_after} 秒后重试",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+            i_hits = self._ip_hits.setdefault(ip_key, deque())
+            self._prune(i_hits, now - self.ip_window_seconds)
+            if len(i_hits) >= self.ip_max_per_window:
+                retry_after = max(
+                    1, int(math.ceil(self.ip_window_seconds - (now - i_hits[0])))
+                )
+                raise AppError(
+                    status_code=429,
+                    code="OTP_RATE_LIMITED",
+                    message=f"当前网络请求验证码过于频繁，请在 {retry_after} 秒后重试",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+            e_hits.append(now)
+            i_hits.append(now)
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._email_hits.clear()
+            self._ip_hits.clear()
+
+
+otp_rate_limiter = OtpRateLimiter()
+
+
+class CardRedeemRateLimiter(LoginRateLimiter):
+    """Anti-bruteforce limiter for card redemption: 8 failures in 5m -> 10m lockout."""
+
+    def __init__(self) -> None:
+        super().__init__(window_seconds=300, max_failures=8, lockout_seconds=600)
+
+    def ensure_allowed(self, ip: str, email: str) -> None:
+        retry_after = self.check_retry_after(ip, email)
+        if retry_after > 0:
+            raise AppError(
+                status_code=429,
+                code="CARD_REDEEM_RATE_LIMITED",
+                message=f"卡密兑换失败次数过多，请在 {retry_after} 秒后重试",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+card_redeem_rate_limiter = CardRedeemRateLimiter()

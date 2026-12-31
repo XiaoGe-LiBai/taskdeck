@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.api.activities import project_to_item
+from app.api.activities import get_live_enrolled_counts, project_to_item
 from app.api.checkin import compute_streak
 from app.core.config import get_settings
 from app.core.db import get_db, shanghai_today
@@ -101,13 +101,17 @@ def get_dashboard(
 ) -> DashboardResponse:
     settings = get_settings()
     today_val = shanghai_today()
-    today_rec = db.scalar(
+    today_recs = db.scalars(
         select(CheckinRecord).where(
             CheckinRecord.user_id == user.id,
             CheckinRecord.date == today_val,
         )
-    )
-    jobs = db.scalars(select(RuntimeJob)).all()
+    ).all()
+    daily_rec = next((r for r in today_recs if r.kind == "daily"), None)
+    surprise_rec = next((r for r in today_recs if r.kind == "gamble"), None)
+    is_admin = user.role == "admin"
+
+    jobs = db.scalars(select(RuntimeJob)).all() if is_admin else []
     enrollments = db.scalars(
         select(ProjectEnrollment).where(ProjectEnrollment.user_id == user.id)
     ).all()
@@ -119,7 +123,13 @@ def get_dashboard(
         .order_by(desc(Project.featured), Project.sort_order, Project.id)
         .limit(4)
     ).all()
-    recent_logs = db.scalars(select(JobLog).order_by(desc(JobLog.id)).limit(6)).all()
+    live_counts = get_live_enrolled_counts(db, [p.id for p in featured_projects])
+    # Ordinary users MUST NOT see system logs, VIP cleanup, QingLong sync, or node status.
+    recent_logs = (
+        db.scalars(select(JobLog).order_by(desc(JobLog.id)).limit(6)).all()
+        if is_admin
+        else []
+    )
     announcements = db.scalars(
         select(Announcement).order_by(desc(Announcement.id)).limit(5)
     ).all()
@@ -138,23 +148,31 @@ def get_dashboard(
 
     return DashboardResponse(
         user=to_user_profile(user, db),
-        checked_in_today=today_rec is not None,
+        checked_in_today=daily_rec is not None,
         streak_days=compute_streak(db, user.id, today_val),
-        today_reward=today_rec.reward if today_rec else None,
+        today_reward=daily_rec.reward if daily_rec else None,
+        surprise_checked_in_today=surprise_rec is not None,
+        surprise_today_reward=surprise_rec.reward if surprise_rec else None,
+        surprise_pool=[int(x) for x in econ["checkin_surprise_pool"]],
         daily_base_reward=int(econ["checkin_base_reward"]),
         slot_used=slot_used,
         slot_effective=slot_eff,
         over_limit=slot_used > slot_eff,
-        active_jobs=active_jobs,
-        total_jobs=len(jobs),
+        active_jobs=active_jobs if is_admin else 0,
+        total_jobs=len(jobs) if is_admin else 0,
         enrolled_activities=enrolled_count,
-        runtime_state="RUNNING" if running_jobs > 0 else ("ACTIVE" if active_jobs > 0 else "STANDBY"),
+        runtime_state=(
+            "RUNNING" if running_jobs > 0 else ("ACTIVE" if active_jobs > 0 else "STANDBY")
+        )
+        if is_admin
+        else "ACTIVE",
         arch=settings.arch_label,
-        scheduler_status=scheduler_status_label(),
+        scheduler_status=scheduler_status_label() if is_admin else "",
         featured_activities=[
-            project_to_item(p, enroll_map.get(p.id), pay_bps) for p in featured_projects
+            project_to_item(p, enroll_map.get(p.id), pay_bps, live_counts.get(p.id, 0))
+            for p in featured_projects
         ],
-        integrations=_build_integration_statuses(db),
+        integrations=_build_integration_statuses(db) if is_admin else [],
         announcements=[AnnouncementItem.model_validate(a) for a in announcements],
         announcement_title=latest_ann.title if latest_ann else None,
         announcement_content=latest_ann.content if latest_ann else None,

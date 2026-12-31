@@ -131,7 +131,11 @@ async def test_local_http_server_endpoint_create_and_check_ql_and_yyb(app) -> No
 
                 site = await ac.get("/api/site-info")
                 assert site.status_code == 200
-                assert site.json()["integrations"] == {"qinglong": "ACTIVE", "yyb": "ACTIVE"}
+                assert site.json()["integrations"] == {
+                    "qinglong": "ACTIVE",
+                    "daidai": "STANDBY",
+                    "yyb": "ACTIVE",
+                }
 
                 assert hits["ql_token"] == 1
                 assert hits["ql_crons"] >= 1
@@ -400,16 +404,30 @@ async def test_yyb_qr_full_lifecycle_wxid_fail_ownership_expiry_cancel_race_and_
                     json={"kind": "limited", "max_uses": 5},
                 )
             ).json()["code"]
+            from tests.conftest import seed_email_otp
+
+            c1 = seed_email_otp("qr1@test.local")
             u1 = (
                 await ac.post(
                     "/api/auth/register",
-                    json={"email": "qr1@test.local", "password": "Password123!", "invite_code": inv},
+                    json={
+                        "email": "qr1@test.local",
+                        "password": "Password123!",
+                        "verification_code": c1,
+                        "invite_code": inv,
+                    },
                 )
             ).json()
+            c2 = seed_email_otp("qr2@test.local")
             u2 = (
                 await ac.post(
                     "/api/auth/register",
-                    json={"email": "qr2@test.local", "password": "Password123!", "invite_code": inv},
+                    json={
+                        "email": "qr2@test.local",
+                        "password": "Password123!",
+                        "verification_code": c2,
+                        "invite_code": inv,
+                    },
                 )
             ).json()
             u1_hdrs = auth_headers(u1["access_token"])
@@ -435,9 +453,23 @@ async def test_yyb_qr_full_lifecycle_wxid_fail_ownership_expiry_cancel_race_and_
             ).json()
             ep_id = ep["id"]
 
-            # Pick a yyb_qr activity and enroll u1 without bound account initially
-            acts = (await ac.get("/api/activities", headers=u1_hdrs)).json()["items"]
-            yyb_act = next(a for a in acts if a["bind_type"] == "yyb_qr" and a["points_cost"] == 0)
+            # Create a yyb_qr activity (no demo seed projects) and enroll u1 without bound account initially
+            created_act = await ac.post(
+                "/api/admin/activities",
+                headers=admin_hdrs,
+                json={
+                    "project_key": "yyb:qr-test",
+                    "channel": "yyb",
+                    "category": "daily",
+                    "name": "YYB QR Test Activity",
+                    "bind_type": "yyb_qr",
+                    "points_cost": 0,
+                    "priority_cost": 0,
+                    "status": "enabled",
+                },
+            )
+            assert created_act.status_code == 201
+            yyb_act = created_act.json()
             await ac.post(f"/api/activities/{yyb_act['id']}/enroll", headers=u1_hdrs, json={})
 
             qr_state = {
@@ -489,7 +521,7 @@ async def test_yyb_qr_full_lifecycle_wxid_fail_ownership_expiry_cancel_race_and_
                 )
                 assert non_admin_start.status_code == 201
                 assert "api_url" not in qr_state["last_qr_body"]
-                assert qr_state["last_qr_body"]["product"] == "appstore"
+                assert qr_state["last_qr_body"]["product"] == "pcmgr"
 
                 admin_ssrf = await ac.post(
                     "/api/activities/yyb-qr/start",

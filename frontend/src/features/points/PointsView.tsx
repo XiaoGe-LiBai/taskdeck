@@ -19,20 +19,24 @@ import {
 import { useEffect, useState } from 'react'
 import {
   authMe,
-  getCheckinCalendar,
   getPointsSummary,
   listMyAccounts,
   listPointTransactions,
+  listPublicProducts,
   performCheckIn,
   purchaseProduct,
   redeemCard,
   playLuckyFlip,
 } from '@/lib/api/sdk.gen'
+import { triggerCelebrateBurst } from '@/components/animations/ClickSpark'
+import { MagicBentoCard, MagicBentoGrid } from '@/components/bento/MagicBento'
 import { MembershipPassCard } from '@/components/bento/MembershipPassCard'
+import { CheckinCalendar } from '@/features/points/CheckinCalendar'
 import { useToast } from '@/components/Toast'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardHeaderMeta, EmptyState } from '@/components/ui/Card'
 import { Input } from '@/components/ui/input'
+import { MembershipBadge } from '@/components/ui/MembershipBadge'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { ApiError, parseApiError, unwrapOrThrow } from '@/lib/apiClient'
@@ -54,11 +58,14 @@ export function PointsView() {
   const txPageSize = 12
   const [cooldownLeft, setCooldownLeft] = useState(0)
   const [lastFlip, setLastFlip] = useState<{
+    id: number
     choice: string
     outcome: string
     reward: number
     message: string
   } | null>(null)
+  const [checkinFeedback, setCheckinFeedback] = useState<{ id: number; amount: number } | null>(null)
+  const [checkinShake, setCheckinShake] = useState(0)
   const [selectedAccountId, setSelectedAccountId] = useState<number | ''>('')
 
   const meQuery = useQuery({
@@ -72,9 +79,9 @@ export function PointsView() {
     queryFn: async () => unwrapOrThrow(await getPointsSummary()),
   })
 
-  const calendarQuery = useQuery({
-    queryKey: ['checkin-calendar'],
-    queryFn: async () => unwrapOrThrow(await getCheckinCalendar()),
+  const productsQuery = useQuery({
+    queryKey: ['products'],
+    queryFn: async () => unwrapOrThrow(await listPublicProducts()),
   })
 
   const accountsQuery = useQuery({
@@ -114,9 +121,10 @@ export function PointsView() {
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['points-summary'] })
+    qc.invalidateQueries({ queryKey: ['products'] })
     qc.invalidateQueries({ queryKey: ['checkin-calendar'] })
     qc.invalidateQueries({ queryKey: ['transactions'] })
-    qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'inactive' })
+    qc.invalidateQueries({ queryKey: ['dashboard'] })
     qc.invalidateQueries({ queryKey: ['me'] })
     qc.invalidateQueries({ queryKey: ['my-accounts'], refetchType: 'inactive' })
   }
@@ -139,8 +147,11 @@ export function PointsView() {
       }
       return { prev }
     },
-    onSuccess: (res) => {
-      push(res.message, 'sage')
+    onSuccess: (res, kind) => {
+      push(res.message, kind === 'gamble' && res.reward < 0 ? 'amber' : 'sage')
+      setCheckinFeedback({ id: Date.now(), amount: res.reward })
+      if (res.reward > 0) triggerCelebrateBurst()
+      if (res.reward < 0) setCheckinShake((n) => n + 1)
       invalidateAll()
     },
     onError: (err: Error, _v, ctx) => {
@@ -154,6 +165,7 @@ export function PointsView() {
       unwrapOrThrow(await playLuckyFlip({ body: { choice } })),
     onSuccess: (res) => {
       setLastFlip({
+        id: Date.now(),
         choice: res.choice,
         outcome: res.outcome,
         reward: res.reward,
@@ -163,6 +175,7 @@ export function PointsView() {
         setCooldownLeft(res.cooldown_seconds)
       }
       push(res.message, res.reward > 0 ? 'sage' : 'neutral')
+      if (res.reward > 0) triggerCelebrateBurst()
       invalidateAll()
     },
     onError: (rawErr: unknown) => {
@@ -181,6 +194,7 @@ export function PointsView() {
     onSuccess: (res) => {
       setCardCode('')
       push(res.message, 'sage', `+${formatPoints(res.added_points)} PTS`)
+      triggerCelebrateBurst()
       invalidateAll()
     },
     onError: (err: Error) => push(err.message, 'rose'),
@@ -199,6 +213,7 @@ export function PointsView() {
         'sage',
         `实付 ${formatPoints(res.paid)} PTS · 剩余 ${formatPoints(res.balance)} PTS`,
       )
+      triggerCelebrateBurst()
       invalidateAll()
     },
     onError: (err: Error) => push(err.message, 'rose'),
@@ -279,17 +294,18 @@ export function PointsView() {
     flip.remaining_plays <= 0 ||
     flip.remaining_cap <= 0
 
+  const products = productsQuery.data ?? s.products
   const boundAccounts = accountsQuery.data?.items ?? []
   const txTotal = txQuery.data?.total ?? 0
   const txTotalPages = Math.max(1, Math.ceil(txTotal / txPageSize))
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-5 lg:col-span-5">
+    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5">
+      <div className="grid items-stretch gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
           <MembershipPassCard compact user={passUser} />
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeaderMeta
               eyebrow="REDEEM CODE"
               title="兑换积分卡密"
@@ -306,7 +322,7 @@ export function PointsView() {
                 value={cardCode}
                 onChange={(e) => setCardCode(e.target.value)}
                 placeholder="输入积分卡密（区分批次校验）"
-                className="font-mono text-xs uppercase"
+                className="min-w-0 flex-1 font-mono text-xs uppercase"
               />
               <PillButton
                 type="submit"
@@ -317,21 +333,109 @@ export function PointsView() {
               </PillButton>
             </form>
           </Card>
+
+          {/* Compact Account / Slots & Rules card to balance left column height */}
+          <Card className="flex min-w-0 flex-1 flex-col justify-between gap-4">
+            <div>
+              <CardHeaderMeta
+                eyebrow={`SLOTS & RULES · ${s.slot_used}/${s.slot_effective}`}
+                title="车位与签到规则"
+                right={
+                  <Badge tone={s.over_limit ? 'rose' : 'sage'} dot>
+                    {s.over_limit ? 'OVER LIMIT' : 'ACTIVE'}
+                  </Badge>
+                }
+              />
+
+              <div className="mt-3.5 rounded-2xl border border-line bg-bg/65 p-3.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-ink">托管车位占用</span>
+                  <span className="font-mono text-ink-muted">
+                    {s.slot_used} / {s.slot_effective}（永久 {s.slot_total}）
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06]">
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all duration-300',
+                      s.over_limit ? 'bg-rose' : 'bg-pill',
+                    )}
+                    style={{
+                      width: `${
+                        s.slot_effective > 0
+                          ? Math.min(100, (s.slot_used / s.slot_effective) * 100)
+                          : s.slot_used > 0
+                            ? 100
+                            : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 grid gap-2 text-[11px] leading-relaxed text-ink-muted">
+                <div className="flex items-center justify-between rounded-xl border border-line bg-white/70 px-3 py-2">
+                  <span>每日签到规则</span>
+                  <span className="font-medium text-ink">日常 / 惊喜二选一</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-line bg-white/70 px-3 py-2">
+                  <span>VIP 签到倍率</span>
+                  <span className="font-mono text-ink">{s.signin_mult}x (向下取整)</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-line bg-white/70 px-3 py-2">
+                  <span>惊喜扣分保护</span>
+                  <span className="font-medium text-sage">余额不足按 0 兜底</span>
+                </div>
+              </div>
+            </div>
+
+            <PillButton
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={() => navigate({ to: '/me' })}
+            >
+              前往管理应用宝账号与车位
+            </PillButton>
+          </Card>
         </div>
 
-        <Card className="flex flex-col justify-between lg:col-span-7">
+        <Card className="flex min-w-0 flex-col justify-between lg:col-span-7">
           <div>
             <CardHeaderMeta
-              eyebrow={`CHECK-IN · ${calendarQuery.data?.month ?? 'ASIA/SHANGHAI'}`}
+              eyebrow="CHECK-IN · ASIA/SHANGHAI"
               title="每日签到与惊喜池"
               right={
-                <Badge tone={s.checked_in_today ? 'sage' : 'amber'} dot>
-                  {s.checked_in_today ? 'COMPLETED' : 'READY'}
+                <Badge
+                  tone={
+                    s.checked_in_today || s.surprise_checked_in_today ? 'sage' : 'amber'
+                  }
+                  dot
+                >
+                  {s.checked_in_today || s.surprise_checked_in_today ? 'SIGNED' : 'READY'}
                 </Badge>
               }
             />
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-line bg-bg/70 p-4">
+            <div
+              key={`pts-checkin-${checkinShake}`}
+              className={cn(
+                'relative mt-5 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-line bg-bg/70 p-4',
+                checkinShake > 0 && 'motion-shake',
+              )}
+            >
+              {checkinFeedback && (
+                <span
+                  key={checkinFeedback.id}
+                  className={cn(
+                    'motion-float-delta pointer-events-none absolute -top-3 right-4 font-mono text-sm font-semibold tabular-nums',
+                    checkinFeedback.amount < 0 ? 'text-rose' : 'text-sage',
+                  )}
+                >
+                  {checkinFeedback.amount >= 0 ? '+' : ''}
+                  {formatPoints(checkinFeedback.amount)} PTS
+                </span>
+              )}
               <div className="flex items-center gap-3">
                 <span className="flex size-11 items-center justify-center rounded-2xl bg-amber-soft text-amber">
                   <Flame className="size-5" />
@@ -348,61 +452,41 @@ export function PointsView() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <PillButton
-                  disabled={s.checked_in_today || checkInMutation.isPending}
+                  disabled={
+                    s.checked_in_today ||
+                    Boolean(s.surprise_checked_in_today) ||
+                    checkInMutation.isPending
+                  }
                   onClick={() => checkInMutation.mutate('daily')}
                 >
                   <CalendarCheck2 className="size-4" />
-                  {s.checked_in_today ? '今日已签' : '日常签到'}
+                  {s.checked_in_today ? '今日已日常签' : '日常签到'}
                 </PillButton>
                 <PillButton
                   variant="secondary"
-                  disabled={s.checked_in_today || checkInMutation.isPending}
+                  disabled={
+                    s.checked_in_today ||
+                    Boolean(s.surprise_checked_in_today) ||
+                    checkInMutation.isPending
+                  }
                   onClick={() => checkInMutation.mutate('gamble')}
                 >
                   <Gift className="size-4" />
-                  惊喜签到
+                  {s.surprise_checked_in_today
+                    ? `今日已惊喜签 (${(s.surprise_today_reward ?? 0) >= 0 ? '+' : ''}${formatPoints(s.surprise_today_reward ?? 0)})`
+                    : '惊喜签到'}
                 </PillButton>
               </div>
             </div>
 
-            <div className="mt-3 rounded-2xl border border-line bg-white/65 px-3.5 py-2 text-[11px] leading-relaxed text-ink-muted">
-              日常签到按 <span className="font-mono text-ink">Math.floor((基础 + 连签加成) × VIP倍率)</span> 向下取整；
-              惊喜签到从非负池 <span className="font-mono text-ink">[0, 0, 0.50, 1.00, 1.50, 2.00] PTS</span> 随机抽取（不倒扣，不乘 VIP 倍率）。
+            <div className="mt-3 rounded-2xl border border-amber/20 bg-amber-soft/70 px-3.5 py-2 text-[11px] leading-relaxed text-amber">
+              日常签到与惊喜签到每日仅限<strong>二选一</strong>；惊喜签到可能扣分（余额不足按 0 兜底，自愿参与），当前奖池：
+              <span className="ml-1 font-mono text-ink">
+                [{(s.surprise_pool ?? [-50, -35, 0, 35, 50, 70]).map((v) => `${v >= 0 ? '+' : ''}${formatPoints(v)}`).join(', ')}] PTS
+              </span>
             </div>
 
-            {calendarQuery.isLoading ? (
-              <div className="mt-4 grid grid-cols-7 gap-2">
-                {Array.from({ length: 14 }).map((_, idx) => (
-                  <div key={idx} className="skeleton-block h-10" />
-                ))}
-              </div>
-            ) : (
-              <div className="mt-4 grid grid-cols-7 gap-2">
-                {calendarQuery.data?.days.map((day) => (
-                  <div
-                    key={day.date}
-                    title={
-                      day.checked
-                        ? `${day.date} · ${day.kind === 'gamble' ? '惊喜' : '日常'} +${formatPoints(day.reward)} PTS`
-                        : day.date
-                    }
-                    className={cn(
-                      'flex h-10 flex-col items-center justify-center rounded-xl border font-mono text-xs transition-colors',
-                      day.checked
-                        ? 'border-sage/30 bg-sage-soft font-semibold text-sage'
-                        : 'border-line bg-white/60 text-ink-muted',
-                    )}
-                  >
-                    <span>{Number(day.date.slice(-2))}</span>
-                    {day.checked && (
-                      <span className="text-[8px] leading-none opacity-80">
-                        {day.kind === 'gamble' ? 'SURPRISE' : 'DAILY'}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <CheckinCalendar />
           </div>
         </Card>
       </div>
@@ -438,28 +522,48 @@ export function PointsView() {
           <span>冷却 {flip.cooldown_seconds}s</span>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+          <span>
+            每日限 <span className="font-mono text-ink">{flip.daily_limit}</span> 次（MEMBER 3 / PRO 4 / SUPREME 5）· 冷却 {flip.cooldown_seconds}s
+          </span>
+          <span className="font-mono text-ink-faint">
+            单日封顶 {formatPoints(flip.daily_cap)} PTS 不变
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {FLIP_CARDS.map((card) => {
             const isLast = lastFlip?.choice === card.id
             return (
               <button
-                key={card.id}
+                key={isLast ? `${card.id}-${lastFlip.id}` : card.id}
                 type="button"
                 disabled={flipDisabled}
                 onClick={() => flipMutation.mutate(card.id)}
                 className={cn(
-                  'group flex flex-col items-center justify-between rounded-[22px] border p-5 text-center transition-all duration-200',
+                  'group relative flex flex-col items-center justify-between rounded-[22px] border p-5 text-center transition-all duration-200',
                   flipDisabled
                     ? 'cursor-not-allowed border-line bg-bg/60 opacity-60'
                     : 'cursor-pointer border-line bg-white/85 hover:-translate-y-0.5 hover:border-pill/25 hover:bg-white hover:shadow-[var(--shadow-soft)]',
-                  isLast && 'border-violet/35 bg-violet-soft/40',
+                  isLast && 'border-violet/35 bg-violet-soft/40 motion-flip-pop',
                 )}
               >
+                {isLast && lastFlip && (
+                  <span
+                    key={`flip-delta-${lastFlip.id}`}
+                    className={cn(
+                      'motion-float-delta pointer-events-none absolute -top-2 right-3 font-mono text-xs font-semibold tabular-nums',
+                      lastFlip.reward > 0 ? 'text-sage' : 'text-ink-muted',
+                    )}
+                  >
+                    +{formatPoints(lastFlip.reward)} PTS
+                  </span>
+                )}
                 <div className="flex w-full items-center justify-between">
                   <MonoLabel className="text-[10px]">CARD {card.label}</MonoLabel>
                   <Wand2 className="size-3.5 text-ink-faint transition-colors group-hover:text-violet" />
                 </div>
-                <div className="my-4 flex size-14 items-center justify-center rounded-2xl bg-pill font-mono text-lg font-semibold text-white shadow-[var(--shadow-pill)]">
+                <div className="my-4 flex size-14 items-center justify-center rounded-2xl bg-pill font-mono text-lg font-semibold text-white dark:text-[#141416] shadow-[var(--shadow-pill)]">
                   {card.label}
                 </div>
                 <div className="text-sm font-medium text-ink">{card.subtitle}</div>
@@ -497,40 +601,151 @@ export function PointsView() {
       {/* Packages / Products */}
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <MonoLabel>PASS & CAPACITY PACKAGES</MonoLabel>
-            <Badge tone="violet">VIP DISCOUNT ACTIVE</Badge>
+            <MembershipBadge level={s.vip_level} compact />
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-ink-muted">
             <CreditCard className="size-3.5" />
-            <span>积分实时抵扣开通（在线支付回调通道已预留）</span>
+            <span>
+              {s.vip_expire
+                ? `当前有效期至 ${s.vip_expire.slice(0, 10)}`
+                : '积分实时抵扣开通，规则透明'}
+            </span>
           </div>
         </div>
 
-        {s.products.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {s.products.map((prod) => {
+        {products.length > 0 ? (
+          <MagicBentoGrid
+            glowColor="#7C6FD6"
+            spotlightRadius={300}
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {products.map((prod, idx) => {
               const isVip = prod.product_type === 'vip'
+              const isSlot = prod.product_type === 'slot'
+              const targetLvl = prod.target_vip_level ?? 0
+              const isSupreme = isVip && (targetLvl >= 2 || (targetLvl === 0 && prod.grant_value >= 180))
+              const isPro = isVip && !isSupreme
               const needsAccount = prod.product_type === 'membership'
               const canPurchaseMembership = !needsAccount || boundAccounts.length > 0
+              const isOrphanLast = products.length % 2 === 1 && idx === products.length - 1
+
+              const monthlyProd = products.find(
+                (p) =>
+                  p.product_type === 'vip' &&
+                  (p.target_vip_level === 1 || (p.target_vip_level === 0 && p.grant_value < 180)),
+              )
+              const monthsCount = Math.max(1, prod.grant_value / 30)
+              const monthlyEquiv = isSupreme ? prod.pay_price / monthsCount : null
+              const savePct =
+                isSupreme && monthlyProd && monthlyProd.pay_price > 0 && monthlyProd.grant_value > 0
+                  ? Math.round(
+                      (1 -
+                        prod.pay_price /
+                          ((monthlyProd.pay_price / monthlyProd.grant_value) * prod.grant_value)) *
+                        100,
+                    )
+                  : null
+
+              const perks: Array<{ label: string; value: string }> = isSupreme
+                ? [
+                    { label: '签到倍率', value: '1.6x (基础+连签)' },
+                    { label: '报名费折扣', value: '9 折 (priority 原价)' },
+                    { label: '托管车位', value: '+10 额外车位' },
+                    { label: '翻牌与身份', value: '每日 5 次 · SUPREME' },
+                  ]
+                : isPro
+                  ? [
+                      { label: '签到倍率', value: '1.3x (基础+连签)' },
+                      { label: '报名费折扣', value: '95 折 (priority 原价)' },
+                      { label: '托管车位', value: '+3 额外车位' },
+                      { label: '翻牌与身份', value: '每日 4 次 · PRO' },
+                    ]
+                  : [
+                      { label: '容量类型', value: '独立容量包' },
+                      { label: '有效期', value: '永久有效' },
+                      { label: '过期策略', value: '不随会员回收' },
+                      { label: '适用范围', value: '跨活动共享复用' },
+                    ]
+
+              let ctaLabel = '立即兑换开通'
+              let ctaDisabled =
+                purchaseMutation.isPending ||
+                !canPurchaseMembership ||
+                prod.status === 'disabled'
+              if (prod.status === 'disabled') {
+                ctaLabel = '暂未上架'
+              } else if (isSlot) {
+                ctaLabel = `立即扩容 +${prod.grant_value}`
+              } else if (isPro) {
+                if (s.vip_level >= 2) {
+                  ctaLabel = '已是更高等级'
+                  ctaDisabled = true
+                } else if (s.vip_level === 1) {
+                  ctaLabel = `续期 +${prod.grant_value} 天`
+                }
+              } else if (isSupreme) {
+                if (s.vip_level >= 2) {
+                  ctaLabel = `续期 +${prod.grant_value} 天`
+                } else if (s.vip_level === 1) {
+                  ctaLabel = '升级 Supreme'
+                }
+              }
+
               return (
-                <Card
+                <MagicBentoCard
                   key={prod.id}
                   interactive
+                  glowColor={isSupreme ? '#7C6FD6' : isPro ? '#18181B' : '#4F9A7A'}
                   className={cn(
-                    'flex flex-col justify-between p-5',
-                    isVip && prod.badge === 'BEST VALUE' && 'border-pill/20 bg-white',
+                    'flex h-full min-w-0 flex-col justify-between p-5',
+                    isOrphanLast && 'sm:col-span-2 lg:col-span-1',
+                    isSupreme &&
+                      'border-violet/30 bg-gradient-to-b from-white via-white to-violet-soft/35 shadow-[0_10px_28px_rgba(124,111,214,0.10)]',
+                    isPro && 'border-pill/20 bg-white',
                   )}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone={prod.badge === 'BEST VALUE' ? 'dark' : isVip ? 'violet' : 'neutral'}>
-                        {prod.badge || prod.product_type.toUpperCase()}
-                      </Badge>
-                      <Sparkles className="size-4 text-ink-faint" />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={isSupreme ? 'dark' : isPro ? 'violet' : 'neutral'}
+                        >
+                          {prod.badge || (isSlot ? 'CAPACITY' : 'PASS')}
+                        </Badge>
+                        {isVip ? (
+                          <MembershipBadge level={isSupreme ? 2 : 1} compact />
+                        ) : (
+                          <Badge tone="sage">永久容量包</Badge>
+                        )}
+                      </div>
+                      <Sparkles className="size-4 shrink-0 text-ink-faint" />
                     </div>
-                    <h3 className="mt-3 text-base font-semibold text-ink">{prod.name}</h3>
-                    <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">{prod.description}</p>
+
+                    <div className="mt-3 flex items-baseline justify-between gap-2">
+                      <h3 className="text-base font-semibold text-ink">{prod.name}</h3>
+                      <MonoLabel className="shrink-0 text-[10px] text-ink-faint">
+                        {isSlot ? 'PERMANENT' : `${prod.grant_value} 天`}
+                      </MonoLabel>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                      {prod.description}
+                    </p>
+
+                    <div className="mt-3.5 grid grid-cols-2 gap-2">
+                      {perks.map((perk) => (
+                        <div
+                          key={perk.label}
+                          className="rounded-xl border border-line bg-bg/65 px-2.5 py-2"
+                        >
+                          <div className="text-[10px] text-ink-faint">{perk.label}</div>
+                          <div className="mt-0.5 truncate text-[11px] font-medium text-ink">
+                            {perk.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
 
                     {needsAccount && (
                       <div className="mt-3">
@@ -552,50 +767,72 @@ export function PointsView() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => navigate({ to: '/activities' })}
+                            onClick={() => navigate({ to: '/me' })}
                             className="w-full rounded-xl border border-amber/25 bg-amber-soft px-3 py-2 text-left text-[11px] text-amber cursor-pointer"
                           >
-                            请先在活动中心绑定外部账号后再购买成员套餐 →
+                            请先在「我的」页绑定应用宝账号后再购买 →
                           </button>
                         )}
                       </div>
                     )}
                   </div>
 
-                  <div className="mt-5 border-t border-line pt-4">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono text-2xl font-semibold tabular-nums text-ink">
-                        {formatPoints(prod.pay_price)}
-                      </span>
-                      <MonoLabel className="text-[10px]">PTS</MonoLabel>
-                      {prod.discounted && (
-                        <span className="font-mono text-xs text-ink-faint line-through">
-                          {formatPoints(prod.list_price)}
+                  <div className="mt-auto border-t border-line pt-4">
+                    <div className="flex min-h-[48px] flex-col justify-end gap-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-mono text-2xl font-semibold tabular-nums text-ink">
+                            {formatPoints(prod.pay_price)}
+                          </span>
+                          <MonoLabel className="text-[10px]">PTS</MonoLabel>
+                          {prod.discounted && (
+                            <span className="font-mono text-xs text-ink-faint line-through">
+                              {formatPoints(prod.list_price)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {monthlyEquiv !== null ? (
+                        <span className="font-mono text-[10px] font-medium text-violet">
+                          ≈ {formatPoints(Math.round(monthlyEquiv))} PTS/月
+                          {savePct !== null && savePct > 0 ? ` · 省约 ${savePct}%` : ''}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[10px] text-transparent select-none" aria-hidden="true">
+                          &nbsp;
                         </span>
                       )}
                     </div>
                     <PillButton
                       className="mt-3 w-full"
-                      variant={isVip ? 'primary' : 'secondary'}
-                      disabled={
-                        purchaseMutation.isPending ||
-                        !canPurchaseMembership ||
-                        prod.status === 'disabled'
-                      }
-                      onClick={() =>
+                      variant={isSupreme ? 'primary' : isPro ? 'primary' : 'secondary'}
+                      disabled={ctaDisabled}
+                      onClick={() => {
+                        if (isSupreme && s.vip_level === 1) {
+                          if (
+                            !window.confirm(
+                              `确认升级为 SUPREME 至尊会员？将立即覆盖为 SUPREME 并在当前剩余有效期上叠加 +${prod.grant_value} 天（不折算退款）。`,
+                            )
+                          ) {
+                            return
+                          }
+                        }
                         purchaseMutation.mutate({
                           productId: prod.id,
-                          accountId: needsAccount && selectedAccountId !== '' ? Number(selectedAccountId) : undefined,
+                          accountId:
+                            needsAccount && selectedAccountId !== ''
+                              ? Number(selectedAccountId)
+                              : undefined,
                         })
-                      }
+                      }}
                     >
-                      {prod.status === 'disabled' ? '暂未上架' : '立即兑换开通'}
+                      {purchaseMutation.isPending ? '处理中…' : ctaLabel}
                     </PillButton>
                   </div>
-                </Card>
+                </MagicBentoCard>
               )
             })}
-          </div>
+          </MagicBentoGrid>
         ) : (
           <EmptyState
             icon={<CreditCard className="size-5" />}
@@ -680,7 +917,10 @@ export function PointsView() {
                         <span className="rounded-full bg-bg px-2 py-0.5 text-ink uppercase">
                           {tx.type_label}
                         </span>
-                        <span>操作人 {tx.operator_label}</span>
+                        <span>
+                          操作人{' '}
+                          {(tx.operator_label || '系统').replace(/\s*\([^()]*@[^()]*\)\s*$/, '')}
+                        </span>
                         <span>·</span>
                         <span>{formatTimeShort(tx.created_at)}</span>
                       </div>

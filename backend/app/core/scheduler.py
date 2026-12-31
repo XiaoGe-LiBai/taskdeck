@@ -77,6 +77,8 @@ def expire_overdue_vips(db: Session, *, now_iso: str | None = None) -> int:
         if not expired_ids:
             return 0
 
+        from app.api.notifications import push_notification
+
         total_updated = 0
         for i in range(0, len(expired_ids), 500):
             batch = expired_ids[i : i + 500]
@@ -86,6 +88,15 @@ def expire_overdue_vips(db: Session, *, now_iso: str | None = None) -> int:
                 .values(vip_level=0)
             )
             total_updated += int(res.rowcount or 0)
+            for uid in batch:
+                push_notification(
+                    db,
+                    uid,
+                    kind="vip_expire",
+                    title="会员权益已到期",
+                    body="您的 VIP 会员已到期并回落为普通会员，既有账号绑定已保留，可前往积分页续期。",
+                    ref_id=f"vip_expire:{cutoff.strftime('%Y-%m-%d')}",
+                )
         return total_updated
 
 
@@ -107,6 +118,119 @@ async def _run_builtin_vip_cleanup() -> None:
         triggered_by="scheduler",
         job_id=None,
     )
+
+
+def run_retention_cleanup(db: Session, *, retention_days: int = 30) -> dict[str, int]:
+    """Batched cleanup of high-growth operational/ephemeral tables.
+
+    STRICTLY NEVER touches audit_logs, points_transactions, orders, cards, or activity_results.
+    """
+    from datetime import timedelta
+    from sqlalchemy import delete
+
+    from app.models import EmailVerificationCode, JobLog, QrSession, TaskRun
+
+    now = utc_now()
+    log_cutoff = utc_iso(now - timedelta(days=retention_days))
+    ephemeral_cutoff = utc_iso(now - timedelta(hours=24))
+    deleted: dict[str, int] = {
+        "task_runs": 0,
+        "job_logs": 0,
+        "qr_sessions": 0,
+        "email_verification_codes": 0,
+    }
+
+    def _delete_batch(model, col, cutoff_iso: str, key: str) -> None:
+        ids = list(
+            db.scalars(select(model.id).where(col < cutoff_iso).limit(500)).all()
+        )
+        if not ids:
+            return
+        with atomic_write_tx(db):
+            res = db.execute(delete(model).where(model.id.in_(ids)))
+            deleted[key] += int(res.rowcount or 0)
+
+    _delete_batch(TaskRun, TaskRun.started_at, log_cutoff, "task_runs")
+    _delete_batch(JobLog, JobLog.created_at, log_cutoff, "job_logs")
+    _delete_batch(QrSession, QrSession.expires_at, ephemeral_cutoff, "qr_sessions")
+    _delete_batch(
+        EmailVerificationCode,
+        EmailVerificationCode.expires_at,
+        ephemeral_cutoff,
+        "email_verification_codes",
+    )
+    return deleted
+
+
+def run_online_backup(*, max_keep: int = 7) -> dict[str, object]:
+    """SQLite online hot backup using sqlite3.Connection.backup() + paired .runtime_secret."""
+    import shutil
+    import sqlite3
+    from pathlib import Path
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if not settings.database_url.startswith("sqlite:///"):
+        return {"ok": False, "skipped": True, "reason": "non-sqlite"}
+
+    db_path = Path(settings.database_url[len("sqlite:///") :])
+    if not db_path.exists():
+        return {"ok": False, "skipped": True, "reason": "db_missing"}
+
+    stamp = utc_now().strftime("%Y%m%d_%H%M%S")
+    bak_root = db_path.parent / "backups"
+    bak_dir = bak_root / f"td_{stamp}"
+    bak_dir.mkdir(parents=True, exist_ok=True)
+    dst_db = bak_dir / "taskdeck.db"
+
+    src_conn = sqlite3.connect(str(db_path), timeout=10.0)
+    dst_conn = sqlite3.connect(str(dst_db))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    secret_copied = False
+    secret_src = db_path.parent / ".runtime_secret"
+    if secret_src.exists():
+        shutil.copy2(secret_src, bak_dir / ".runtime_secret")
+        secret_copied = True
+
+    dirs = sorted(
+        [p for p in bak_root.iterdir() if p.is_dir() and p.name.startswith("td_")],
+        reverse=True,
+    )
+    pruned = 0
+    for old_dir in dirs[max_keep:]:
+        shutil.rmtree(old_dir, ignore_errors=True)
+        pruned += 1
+
+    return {
+        "ok": True,
+        "backup_dir": str(bak_dir),
+        "secret_copied": secret_copied,
+        "pruned": pruned,
+    }
+
+
+async def _run_builtin_maintenance() -> None:
+    from app.services.ledger import record_job_log
+
+    def _work(db: Session) -> None:
+        cleaned = run_retention_cleanup(db)
+        bak = run_online_backup()
+        with atomic_write_tx(db):
+            record_job_log(
+                db,
+                f"[每日维护] 清理过期记录={cleaned}，在线热备={bak.get('ok', False)}",
+                level="INFO",
+                channel="system",
+                job_key="system.daily_maintenance",
+            )
+
+    await run_in_db(_work)
 
 
 def _runtime_aps_id(job_id: int) -> str:
@@ -252,6 +376,16 @@ async def _sync_scheduler_jobs_locked() -> None:
             _scheduler.remove_job(aps_job.id)
 
     _apply_builtin_vip_fallback(_scheduler, has_enabled_vip_job=has_enabled_vip_job)
+    if _scheduler.get_job("builtin:daily_maintenance") is None:
+        _scheduler.add_job(
+            _run_builtin_maintenance,
+            trigger=CronTrigger(hour=3, minute=30, timezone=ZoneInfo("Asia/Shanghai")),
+            id="builtin:daily_maintenance",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=600,
+        )
 
     def _save_next_runs(db: Session) -> None:
         with atomic_write_tx(db):
@@ -289,6 +423,16 @@ async def start_scheduler() -> AsyncIOScheduler | None:
             job_defaults={"max_instances": 1, "coalesce": True},
         )
         _scheduler.start()
+        if _scheduler.get_job("builtin:daily_maintenance") is None:
+            _scheduler.add_job(
+                _run_builtin_maintenance,
+                trigger=CronTrigger(hour=3, minute=30, timezone=SHANGHAI_TZ),
+                id="builtin:daily_maintenance",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=600,
+            )
         await _sync_scheduler_jobs_locked()
         return _scheduler
 
