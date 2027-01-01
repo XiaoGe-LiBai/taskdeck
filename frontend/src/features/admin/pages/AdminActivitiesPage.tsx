@@ -1094,7 +1094,7 @@ function AdminActivitiesContent() {
                 <div>
                   <FieldLabel label="活动详情描述" />
                   <textarea
-                    rows={3}
+                    rows={2}
                     className={ADMIN_TEXTAREA_CLASS}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}

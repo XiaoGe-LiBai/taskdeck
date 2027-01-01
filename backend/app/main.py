@@ -138,8 +138,16 @@ def create_app() -> FastAPI:
                 and candidate.is_relative_to(resolved_dist)
                 and candidate.is_file()
             ):
+                if candidate.name == "index.html":
+                    return FileResponse(
+                        str(candidate),
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+                    )
                 return FileResponse(str(candidate))
-            return FileResponse(str(dist_dir / "index.html"))
+            return FileResponse(
+                str(dist_dir / "index.html"),
+                headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+            )
 
     return app
 
