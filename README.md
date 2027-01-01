@@ -42,75 +42,47 @@ ghcr.io/xiaoge-libai/taskdeck:latest
 docker run -d \
   --name taskdeck-v2 \
   --restart unless-stopped \
-  -p 13002:8100 \
-  -v taskdeck_v2_data:/app/data \
-  -e TZ=Asia/Shanghai \
+  -p 13012:13012 \
+  -v taskdeck_data:/app/data \
   -e TASKDECK_ADMIN_EMAIL=admin@example.com \
-  -e TASKDECK_ADMIN_PASSWORD='请替换为10位以上强密码' \
-  -e TASKDECK_TRUST_PROXY_HEADERS=false \
-  -e FORWARDED_ALLOW_IPS=127.0.0.1 \
+  -e TASKDECK_ADMIN_PASSWORD='请替换为强密码' \
   ghcr.io/xiaoge-libai/taskdeck:latest
 ```
 
-启动后访问：`http://<服务器IP>:13002`
+启动后访问：`http://<服务器IP>:13012`
 
 > **提示**：
 > - `TASKDECK_ADMIN_EMAIL` 与 `TASKDECK_ADMIN_PASSWORD` 仅在数据库尚无管理员时用于首次初始化；创建完成后可随时在后台修改，或使用 CLI 手动创建管理员：
 >   ```bash
 >   docker exec -it taskdeck-v2 python -m app.create_admin --email admin@example.com --password '你的强密码'
 >   ```
-> - 首次启动请检查就绪状态：`curl http://127.0.0.1:13002/api/ready`
+> - 首次启动请检查就绪状态：`curl http://127.0.0.1:13012/api/ready`
 
-### 方式二：Docker Compose（推荐）
+### 方式二：Docker Compose（推荐，极简配置）
 
 创建 `docker-compose.yml`：
 
 ```yaml
 services:
-  taskdeck-v2:
+  taskdeck:
     image: ghcr.io/xiaoge-libai/taskdeck:latest
     container_name: taskdeck-v2
     restart: unless-stopped
-    mem_limit: 512m
-    cpus: "1.5"
     ports:
-      # 建议绑定 127.0.0.1 配合宿主机 Nginx 反代；若局域网直连可改为 "13002:8100"
-      - "127.0.0.1:13002:8100"
+      - "13012:13012"
     volumes:
-      - taskdeck_v2_data:/app/data
+      - taskdeck_data:/app/data
     environment:
-      TZ: Asia/Shanghai
-      TASKDECK_APP_ENV: production
-      TASKDECK_DATA_DIR: /app/data
-      TASKDECK_DATABASE_URL: sqlite:////app/data/taskdeck.db
       TASKDECK_ADMIN_EMAIL: admin@example.com
-      TASKDECK_ADMIN_PASSWORD: "请替换为10位以上强密码"
-      # 启用 HTTPS 反代后请设为 true
+      TASKDECK_ADMIN_PASSWORD: "请替换为强密码"
+      # 切到 HTTPS 反代后再改为 true；HTTP 直连阶段保持 false
       TASKDECK_COOKIE_SECURE: "false"
-      TASKDECK_TRUST_PROXY_HEADERS: "true"
-      FORWARDED_ALLOW_IPS: "*"
-      TASKDECK_ENABLE_SCHEDULER: "true"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8100/api/ready', timeout=3); sys.exit(0 if r.status == 200 else 1)",
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 volumes:
-  taskdeck_v2_data:
+  taskdeck_data:
 ```
+
+> 镜像已内置 `TZ=Asia/Shanghai`、`DATA_DIR=/app/data`、SQLite WAL 数据库路径、调度器与 `HEALTHCHECK`，无需重复声明。若搭配宿主机 Nginx/Caddy 反代 HTTPS，可参考 [deploy/nginx-sse.conf](deploy/nginx-sse.conf)（关闭 SSE 缓冲即可）。
 
 启动与升级：
 
@@ -182,7 +154,7 @@ docker compose -f docker-compose.v2.yml up -d --build
 cd backend
 pip install -r requirements-dev.txt
 alembic upgrade head
-uvicorn app.main:app --reload --port 8100
+uvicorn app.main:app --reload --port 13012
 ```
 
 ### 前端（Node.js 20+）
