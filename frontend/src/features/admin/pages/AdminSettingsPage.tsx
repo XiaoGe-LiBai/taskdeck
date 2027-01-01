@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Mail, Save, Send, Settings } from 'lucide-react'
+import { AlertTriangle, Archive, Download, HardDrive, Mail, Save, Send, Settings, Upload } from 'lucide-react'
 import {
   adminCreateAnnouncement,
   adminGetSettings,
   adminGetSmtpConfig,
   adminListAnnouncements,
+  adminListBackups,
   adminTestSmtpConfig,
   adminUpdateAnnouncement,
   adminUpdateSettings,
@@ -19,11 +20,13 @@ import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { extractApiError, unwrapOrThrow } from '@/lib/apiClient'
-import { formatPoints } from '@/lib/utils'
+import { getStoredToken, setStoredToken } from '@/lib/auth'
+import { formatPoints, formatTimeShort } from '@/lib/utils'
 import { AdminHeaderActions, AdminLayout } from '@/features/admin/components/AdminLayout'
 import {
   AdminErrorCard,
   AdminListSkeleton,
+  AdminModal,
   AdminNoticeBanner,
   FieldLabel,
 } from '@/features/admin/components/AdminPrimitives'
@@ -570,6 +573,8 @@ function AdminSettingsContent() {
 
           <SmtpSettingsCard />
 
+          <BackupRestoreCard />
+
           {SETTING_GROUPS.map((group) => (
             <Card key={group.eyebrow}>
               <CardHeaderMeta eyebrow={group.eyebrow} title={group.title} />
@@ -1014,6 +1019,322 @@ function SmtpSettingsCard() {
           {saveSmtpMutation.isPending ? '保存中…' : '保存发件配置'}
         </PillButton>
       </div>
+    </Card>
+  )
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function BackupRestoreCard() {
+  const qc = useQueryClient()
+  const { push } = useToast()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const [exporting, setExporting] = useState(false)
+  const [downloadingName, setDownloadingName] = useState<string | null>(null)
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [restoring, setRestoring] = useState(false)
+  const [restoreResult, setRestoreResult] = useState<{
+    message: string
+    pre_restore_backup: string
+    warnings: string[]
+    relogin_recommended: boolean
+  } | null>(null)
+
+  const backupsQuery = useQuery({
+    queryKey: ['admin-backups'],
+    queryFn: async () => unwrapOrThrow(await adminListBackups()),
+  })
+
+  const buildAuthHeaders = (): Record<string, string> => {
+    const token = getStoredToken()
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  }
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      const resp = await fetch('/api/admin/backups/export', {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildAuthHeaders(),
+      })
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => null)) as { message?: string } | null
+        throw new Error(err?.message || `导出失败 (${resp.status})`)
+      }
+      const cd = resp.headers.get('content-disposition') || ''
+      const match = cd.match(/filename="?([^"]+)"?/)
+      const filename = match?.[1] || `taskdeck-backup-${Date.now()}.tar.gz`
+      const blob = await resp.blob()
+      triggerBlobDownload(blob, filename)
+      push(`已导出完整备份包：${filename}`, 'sage')
+      void qc.invalidateQueries({ queryKey: ['admin-backups'] })
+    } catch (err) {
+      push(extractApiError(err), 'rose')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleDownloadExisting = async (filename: string) => {
+    setDownloadingName(filename)
+    try {
+      const resp = await fetch(`/api/admin/backups/${encodeURIComponent(filename)}/download`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildAuthHeaders(),
+      })
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => null)) as { message?: string } | null
+        throw new Error(err?.message || `下载失败 (${resp.status})`)
+      }
+      const blob = await resp.blob()
+      triggerBlobDownload(blob, filename)
+      push(`已开始下载 ${filename}`, 'sage')
+    } catch (err) {
+      push(extractApiError(err), 'rose')
+    } finally {
+      setDownloadingName(null)
+    }
+  }
+
+  const handleConfirmRestore = async () => {
+    if (!pendingFile) return
+    setRestoring(true)
+    try {
+      const resp = await fetch('/api/admin/backups/restore?confirm=true', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          ...buildAuthHeaders(),
+          'Content-Type': 'application/gzip',
+        },
+        body: pendingFile,
+      })
+      const data = (await resp.json().catch(() => null)) as {
+        message?: string
+        pre_restore_backup?: string
+        warnings?: string[]
+        relogin_recommended?: boolean
+      } | null
+      if (!resp.ok) {
+        throw new Error(data?.message || `恢复失败 (${resp.status})`)
+      }
+      setPendingFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      setRestoreResult({
+        message: data?.message || '备份已成功恢复至当前容器',
+        pre_restore_backup: data?.pre_restore_backup || '',
+        warnings: data?.warnings || [],
+        relogin_recommended: Boolean(data?.relogin_recommended),
+      })
+      push(data?.message || '恢复成功', 'sage')
+      if (data?.relogin_recommended) {
+        setStoredToken(null)
+      } else {
+        void qc.invalidateQueries()
+      }
+    } catch (err) {
+      push(extractApiError(err), 'rose')
+    } finally {
+      setRestoring(false)
+    }
+  }
+
+  const items = backupsQuery.data?.items ?? []
+
+  return (
+    <Card>
+      <CardHeaderMeta
+        eyebrow="BACKUP & MIGRATION"
+        title="跨容器备份与恢复"
+        right={
+          <div className="flex items-center gap-2">
+            <Badge tone={backupsQuery.data?.sqlite_supported === false ? 'amber' : 'sage'} dot>
+              {backupsQuery.data?.sqlite_supported === false ? '外部数据库模式' : 'SQLite 整包迁移就绪'}
+            </Badge>
+            <HardDrive className="size-4 text-ink-muted" />
+          </div>
+        }
+      />
+
+      <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+        在 <strong>A 容器</strong> 点击「导出备份包」生成包含在线一致性数据库与加密密钥（<code className="font-mono">.runtime_secret</code>）的单个 <code className="font-mono">.tar.gz</code> 文件；随后在 <strong>B 容器</strong> 上传该文件即可一键完整迁移（含用户、活动、卡密、节点凭据与 SMTP 配置）。恢复前会自动为当前容器保留一份回滚快照。
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <PillButton
+          size="sm"
+          disabled={exporting || backupsQuery.data?.sqlite_supported === false}
+          onClick={() => void handleExport()}
+        >
+          <Download className="size-3.5" />
+          {exporting ? '正在打包导出…' : '导出当前容器备份 (.tar.gz)'}
+        </PillButton>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".tar.gz,.tgz,application/gzip"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0] ?? null
+            if (f) setPendingFile(f)
+          }}
+        />
+        <PillButton
+          size="sm"
+          variant="secondary"
+          disabled={restoring || backupsQuery.data?.sqlite_supported === false}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <Upload className="size-3.5" />
+          上传备份包并恢复到此容器
+        </PillButton>
+      </div>
+
+      <div className="mt-3 rounded-2xl border border-amber/25 bg-amber-soft px-3.5 py-2.5 text-xs text-amber">
+        安全提示：备份包内含数据库与主加密密钥，请妥善保管，切勿上传至公开网盘或 Git 仓库。
+      </div>
+
+      {restoreResult && (
+        <div className="mt-3 rounded-2xl border border-sage/30 bg-sage-soft p-3.5 text-xs text-ink">
+          <div className="font-semibold text-sage">{restoreResult.message}</div>
+          {restoreResult.pre_restore_backup && (
+            <div className="mt-1 font-mono text-[11px] text-ink-muted">
+              已自动保存恢复前快照：{restoreResult.pre_restore_backup}
+            </div>
+          )}
+          {restoreResult.warnings.map((w, idx) => (
+            <div key={idx} className="mt-1 text-amber">
+              {w}
+            </div>
+          ))}
+          {restoreResult.relogin_recommended && (
+            <div className="mt-2">
+              <PillButton
+                size="sm"
+                onClick={() => {
+                  window.location.href = '/login'
+                }}
+              >
+                前往重新登录
+              </PillButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="mt-4 border-t border-line pt-3.5">
+          <MonoLabel className="text-[10px] text-ink-faint">
+            LOCAL SNAPSHOTS ({items.length})
+          </MonoLabel>
+          <div className="mt-2 flex flex-col gap-2">
+            {items.slice(0, 6).map((item) => (
+              <div
+                key={item.filename}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-bg/60 px-3.5 py-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 font-mono text-ink">
+                    <Archive className="size-3.5 shrink-0 text-ink-muted" />
+                    <span className="truncate">{item.filename}</span>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap gap-2 font-mono text-[10px] text-ink-faint">
+                    <span>{formatBytes(item.size_bytes)}</span>
+                    <span>{formatTimeShort(item.created_at)}</span>
+                    {item.counts?.users !== undefined && (
+                      <span>
+                        用户 {item.counts.users} · 活动 {item.counts.projects ?? 0} · 节点{' '}
+                        {item.counts.service_endpoints ?? 0}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <PillButton
+                  size="sm"
+                  variant="secondary"
+                  disabled={downloadingName === item.filename}
+                  onClick={() => void handleDownloadExisting(item.filename)}
+                >
+                  <Download className="size-3" />
+                  {downloadingName === item.filename ? '下载中…' : '下载'}
+                </PillButton>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <AdminModal
+        open={Boolean(pendingFile)}
+        onClose={() => {
+          if (restoring) return
+          setPendingFile(null)
+          if (fileInputRef.current) fileInputRef.current.value = ''
+        }}
+        eyebrow="CONFIRM RESTORE"
+        title="确认恢复备份包到此容器？"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <PillButton
+              size="sm"
+              variant="secondary"
+              disabled={restoring}
+              onClick={() => {
+                setPendingFile(null)
+                if (fileInputRef.current) fileInputRef.current.value = ''
+              }}
+            >
+              取消
+            </PillButton>
+            <PillButton
+              size="sm"
+              variant="danger"
+              disabled={restoring}
+              onClick={() => void handleConfirmRestore()}
+            >
+              <Upload className="size-3.5" />
+              {restoring ? '正在校验并恢复…' : '确认覆盖并恢复'}
+            </PillButton>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3 text-xs leading-relaxed text-ink-muted">
+          <div className="flex items-start gap-2 rounded-2xl border border-amber/30 bg-amber-soft p-3 text-amber">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <span>
+              此操作将校验 SHA-256 与 SQLite 完整性后，用备份包中的数据与密钥覆盖当前容器。系统会先自动生成一份当前容器的恢复前快照（pre-restore-*.tar.gz）。
+            </span>
+          </div>
+          {pendingFile && (
+            <div className="rounded-2xl border border-line bg-bg/65 px-3.5 py-2.5 font-mono text-ink">
+              <div className="truncate font-medium">{pendingFile.name}</div>
+              <div className="mt-0.5 text-[11px] text-ink-faint">
+                体积：{formatBytes(pendingFile.size)}
+              </div>
+            </div>
+          )}
+        </div>
+      </AdminModal>
     </Card>
   )
 }

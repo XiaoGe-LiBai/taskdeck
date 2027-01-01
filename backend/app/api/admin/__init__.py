@@ -7,6 +7,7 @@ from app.api.admin import (
     access,
     activities,
     audit,
+    backups,
     cards,
     endpoints,
     products,
@@ -30,3 +31,4 @@ router.include_router(settings.router)
 router.include_router(endpoints.router)
 router.include_router(runtime.router)
 router.include_router(audit.router)
+router.include_router(backups.router)

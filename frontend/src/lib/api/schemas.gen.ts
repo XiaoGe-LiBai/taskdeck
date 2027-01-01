@@ -2085,6 +2085,118 @@ export const AuditLogListResponseSchema = {
     title: 'AuditLogListResponse'
 } as const;
 
+export const BackupArchiveItemSchema = {
+    properties: {
+        filename: {
+            type: 'string',
+            title: 'Filename'
+        },
+        size_bytes: {
+            type: 'integer',
+            title: 'Size Bytes'
+        },
+        created_at: {
+            type: 'string',
+            title: 'Created At'
+        },
+        alembic_version: {
+            type: 'string',
+            title: 'Alembic Version',
+            default: ''
+        },
+        counts: {
+            additionalProperties: {
+                type: 'integer'
+            },
+            type: 'object',
+            title: 'Counts'
+        }
+    },
+    type: 'object',
+    required: ['filename', 'size_bytes', 'created_at'],
+    title: 'BackupArchiveItem'
+} as const;
+
+export const BackupListResponseSchema = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/BackupArchiveItem'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        total: {
+            type: 'integer',
+            title: 'Total'
+        },
+        sqlite_supported: {
+            type: 'boolean',
+            title: 'Sqlite Supported',
+            default: true
+        },
+        secret_source: {
+            type: 'string',
+            title: 'Secret Source',
+            default: 'runtime_secret_file'
+        }
+    },
+    type: 'object',
+    required: ['items', 'total'],
+    title: 'BackupListResponse'
+} as const;
+
+export const BackupRestoreResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        alembic_version: {
+            type: 'string',
+            title: 'Alembic Version',
+            default: ''
+        },
+        counts: {
+            additionalProperties: {
+                type: 'integer'
+            },
+            type: 'object',
+            title: 'Counts'
+        },
+        pre_restore_backup: {
+            type: 'string',
+            title: 'Pre Restore Backup',
+            default: ''
+        },
+        secret_mode: {
+            type: 'string',
+            title: 'Secret Mode',
+            default: 'adopted_runtime_secret'
+        },
+        relogin_recommended: {
+            type: 'boolean',
+            title: 'Relogin Recommended',
+            default: false
+        },
+        warnings: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Warnings'
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'BackupRestoreResponse'
+} as const;
+
 export const BoundAccountOutSchema = {
     properties: {
         id: {

@@ -1284,6 +1284,96 @@ export type AuditLogListResponse = {
 };
 
 /**
+ * BackupArchiveItem
+ */
+export type BackupArchiveItem = {
+    /**
+     * Filename
+     */
+    filename: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Alembic Version
+     */
+    alembic_version?: string;
+    /**
+     * Counts
+     */
+    counts?: {
+        [key: string]: number;
+    };
+};
+
+/**
+ * BackupListResponse
+ */
+export type BackupListResponse = {
+    /**
+     * Items
+     */
+    items: Array<BackupArchiveItem>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Sqlite Supported
+     */
+    sqlite_supported?: boolean;
+    /**
+     * Secret Source
+     */
+    secret_source?: string;
+};
+
+/**
+ * BackupRestoreResponse
+ */
+export type BackupRestoreResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Alembic Version
+     */
+    alembic_version?: string;
+    /**
+     * Counts
+     */
+    counts?: {
+        [key: string]: number;
+    };
+    /**
+     * Pre Restore Backup
+     */
+    pre_restore_backup?: string;
+    /**
+     * Secret Mode
+     */
+    secret_mode?: string;
+    /**
+     * Relogin Recommended
+     */
+    relogin_recommended?: boolean;
+    /**
+     * Warnings
+     */
+    warnings?: Array<string>;
+};
+
+/**
  * BoundAccountOut
  */
 export type BoundAccountOut = {
@@ -6614,6 +6704,95 @@ export type AdminListAuditLogsResponses = {
 };
 
 export type AdminListAuditLogsResponse = AdminListAuditLogsResponses[keyof AdminListAuditLogsResponses];
+
+export type AdminListBackupsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/backups';
+};
+
+export type AdminListBackupsResponses = {
+    /**
+     * Successful Response
+     */
+    200: BackupListResponse;
+};
+
+export type AdminListBackupsResponse = AdminListBackupsResponses[keyof AdminListBackupsResponses];
+
+export type AdminExportBackupData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/backups/export';
+};
+
+export type AdminExportBackupResponses = {
+    /**
+     * TaskDeck backup archive (.tar.gz)
+     */
+    200: unknown;
+};
+
+export type AdminDownloadBackupData = {
+    body?: never;
+    path: {
+        /**
+         * Filename
+         */
+        filename: string;
+    };
+    query?: never;
+    url: '/api/admin/backups/{filename}/download';
+};
+
+export type AdminDownloadBackupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminDownloadBackupError = AdminDownloadBackupErrors[keyof AdminDownloadBackupErrors];
+
+export type AdminDownloadBackupResponses = {
+    /**
+     * Download stored backup archive
+     */
+    200: unknown;
+};
+
+export type AdminRestoreBackupData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Confirm
+         * 必须传入 confirm=true 确认覆盖当前容器数据
+         */
+        confirm?: boolean;
+    };
+    url: '/api/admin/backups/restore';
+};
+
+export type AdminRestoreBackupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminRestoreBackupError = AdminRestoreBackupErrors[keyof AdminRestoreBackupErrors];
+
+export type AdminRestoreBackupResponses = {
+    /**
+     * Successful Response
+     */
+    200: BackupRestoreResponse;
+};
+
+export type AdminRestoreBackupResponse = AdminRestoreBackupResponses[keyof AdminRestoreBackupResponses];
 
 export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
