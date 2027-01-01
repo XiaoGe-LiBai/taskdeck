@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
   AlertTriangle,
+  Bell,
+  CalendarClock,
   Check,
   Copy,
   KeyRound,
@@ -31,6 +33,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Card, CardHeaderMeta, EmptyState } from '@/components/ui/Card'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
+import { YybAccountJobsModal } from '@/components/yyb/YybAccountJobsModal'
+import { YybAccountPushModal } from '@/components/yyb/YybAccountPushModal'
 import {
   formatScanChannelLabel,
   YybQrBindModal,
@@ -89,6 +93,8 @@ export function MeView() {
   const [copiedInvite, setCopiedInvite] = useState(false)
   const [qrModalOpen, setQrModalOpen] = useState(false)
   const [rebindTarget, setRebindTarget] = useState<BoundAccountOut | null>(null)
+  const [pushModalTarget, setPushModalTarget] = useState<BoundAccountOut | null>(null)
+  const [jobsModalTarget, setJobsModalTarget] = useState<BoundAccountOut | null>(null)
   const [refreshingId, setRefreshingId] = useState<number | null>(null)
 
   const meQuery = useQuery({
@@ -712,9 +718,25 @@ export function MeView() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-2.5">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-2.5">
                     {acc.channel === 'yyb' && (
                       <>
+                        <PillButton
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setJobsModalTarget(acc)}
+                        >
+                          <CalendarClock className="size-3.5" />
+                          调度
+                        </PillButton>
+                        <PillButton
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setPushModalTarget(acc)}
+                        >
+                          <Bell className="size-3.5" />
+                          推送
+                        </PillButton>
                         <PillButton
                           size="sm"
                           variant="secondary"
@@ -780,6 +802,18 @@ export function MeView() {
           setQrModalOpen(false)
           setRebindTarget(null)
         }}
+      />
+
+      <YybAccountPushModal
+        open={Boolean(pushModalTarget)}
+        account={pushModalTarget}
+        onClose={() => setPushModalTarget(null)}
+      />
+
+      <YybAccountJobsModal
+        open={Boolean(jobsModalTarget)}
+        account={jobsModalTarget}
+        onClose={() => setJobsModalTarget(null)}
       />
     </div>
   )

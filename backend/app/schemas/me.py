@@ -76,3 +76,93 @@ class UpdateBoundAccountRemarkResponse(BaseModel):
     ok: bool = True
     message: str = "备注已保存（仅本地备注）"
     account: BoundAccountOut
+
+
+# ---------------------------------------------------------------------------
+# Per-Account YYB-Go Independent Push & Hosted Jobs / Runs
+# ---------------------------------------------------------------------------
+
+YybPushChannel = Literal["none", "serverchan", "pushplus", "qywx", "webhook"]
+
+
+class AccountPushConfigOut(BaseModel):
+    channel: YybPushChannel = "none"
+    token_configured: bool = False
+    topic_configured: bool = False
+
+
+class UpdateAccountPushRequest(BaseModel):
+    channel: YybPushChannel
+    token: str = Field(default="", max_length=512)
+    topic: str | None = Field(default=None, max_length=128)
+
+
+class AccountHostedJobOut(BaseModel):
+    script_key: str
+    name: str
+    schedule: str = ""
+    provisioned: bool = False
+    enabled: bool = False
+    running: bool = False
+    ql_cron_id: int | None = None
+    last_execution_at: int = 0
+    last_running_time: int = 0
+    global_task_active: bool = False
+
+
+class AccountHostedJobsResponse(BaseModel):
+    items: list[AccountHostedJobOut] = Field(default_factory=list)
+    count: int = 0
+
+
+class ToggleAccountJobRequest(BaseModel):
+    script_key: str = Field(min_length=1, max_length=200)
+    enabled: bool
+
+
+class ToggleAccountJobResponse(BaseModel):
+    ok: bool = True
+    enabled: bool
+    provisioned: bool = False
+    ql_cron_id: int | None = None
+
+
+class RunAccountJobRequest(BaseModel):
+    script_key: str = Field(min_length=1, max_length=200)
+
+
+class RunAccountJobResponse(BaseModel):
+    ok: bool = True
+    started: bool = True
+    script_key: str
+    name: str = ""
+    ql_cron_id: int | None = None
+    submitted_at: int = 0
+
+
+class AccountHostedRunOut(BaseModel):
+    script_key: str
+    name: str = ""
+    ql_cron_id: int | None = None
+    log_key: str
+    started_at: int = 0
+    size: int = 0
+    running: bool = False
+    status: str = ""
+
+
+class AccountHostedRunsResponse(BaseModel):
+    items: list[AccountHostedRunOut] = Field(default_factory=list)
+    count: int = 0
+
+
+class AccountRunLogRequest(BaseModel):
+    log_key: str = Field(min_length=1, max_length=300)
+    script_key: str = Field(default="", max_length=200)
+
+
+class AccountLogResponse(BaseModel):
+    script_key: str = ""
+    log_key: str = ""
+    log: str = ""
+    truncated: bool = False

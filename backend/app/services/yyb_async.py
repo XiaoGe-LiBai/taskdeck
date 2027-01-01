@@ -839,11 +839,34 @@ async def qinglong_config(
 
 async def push_config(
     endpoint_id: int | None = None,
+    ref: str | None = None,
     *,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     creds = await _load_creds(endpoint_id)
-    data = await _request(creds, "GET", "/api/qinglong/push", client=client)
+    params = {"ref": str(ref)} if ref is not None and str(ref).strip() else None
+    data = await _request(creds, "GET", "/api/qinglong/push", params=params, client=client)
+    return dict(data) if isinstance(data, dict) else {}
+
+
+async def update_push_config(
+    endpoint_id: int | None,
+    ref: str,
+    *,
+    channel: str,
+    token: str = "",
+    topic: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    creds = await _load_creds(endpoint_id)
+    body: dict[str, Any] = {
+        "ref": str(ref),
+        "channel": str(channel).strip().lower(),
+        "token": token,
+    }
+    if topic is not None:
+        body["topic"] = topic
+    data = await _request(creds, "PUT", "/api/qinglong/push", json_body=body, client=client)
     return dict(data) if isinstance(data, dict) else {}
 
 

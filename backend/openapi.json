@@ -1575,6 +1575,391 @@
         }
       }
     },
+    "/api/me/accounts/{account_id}/push": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Get My Account Push",
+        "operationId": "getMyAccountPush",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPushConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Update My Account Push",
+        "operationId": "updateMyAccountPush",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountPushRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPushConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/jobs": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "List My Account Jobs",
+        "operationId": "listMyAccountJobs",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountHostedJobsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/jobs/enable": {
+      "put": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Toggle My Account Job",
+        "operationId": "toggleMyAccountJob",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleAccountJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToggleAccountJobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/jobs/run": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Run My Account Job",
+        "operationId": "runMyAccountJob",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunAccountJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccountJobResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/jobs/log": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Get My Account Job Log",
+        "operationId": "getMyAccountJobLog",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "script_key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Script Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/runs": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "List My Account Runs",
+        "operationId": "listMyAccountRuns",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountHostedRunsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/accounts/{account_id}/runs/log": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Get My Account Run Log",
+        "operationId": "getMyAccountRunLog",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRunLogRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/notifications": {
       "get": {
         "tags": [
@@ -4277,6 +4662,235 @@
   },
   "components": {
     "schemas": {
+      "AccountHostedJobOut": {
+        "properties": {
+          "script_key": {
+            "type": "string",
+            "title": "Script Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "schedule": {
+            "type": "string",
+            "title": "Schedule",
+            "default": ""
+          },
+          "provisioned": {
+            "type": "boolean",
+            "title": "Provisioned",
+            "default": false
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "ql_cron_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ql Cron Id"
+          },
+          "last_execution_at": {
+            "type": "integer",
+            "title": "Last Execution At",
+            "default": 0
+          },
+          "last_running_time": {
+            "type": "integer",
+            "title": "Last Running Time",
+            "default": 0
+          },
+          "global_task_active": {
+            "type": "boolean",
+            "title": "Global Task Active",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "script_key",
+          "name"
+        ],
+        "title": "AccountHostedJobOut"
+      },
+      "AccountHostedJobsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountHostedJobOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AccountHostedJobsResponse"
+      },
+      "AccountHostedRunOut": {
+        "properties": {
+          "script_key": {
+            "type": "string",
+            "title": "Script Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "ql_cron_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ql Cron Id"
+          },
+          "log_key": {
+            "type": "string",
+            "title": "Log Key"
+          },
+          "started_at": {
+            "type": "integer",
+            "title": "Started At",
+            "default": 0
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "default": 0
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "script_key",
+          "log_key"
+        ],
+        "title": "AccountHostedRunOut"
+      },
+      "AccountHostedRunsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountHostedRunOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AccountHostedRunsResponse"
+      },
+      "AccountLogResponse": {
+        "properties": {
+          "script_key": {
+            "type": "string",
+            "title": "Script Key",
+            "default": ""
+          },
+          "log_key": {
+            "type": "string",
+            "title": "Log Key",
+            "default": ""
+          },
+          "log": {
+            "type": "string",
+            "title": "Log",
+            "default": ""
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AccountLogResponse"
+      },
+      "AccountPushConfigOut": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "serverchan",
+              "pushplus",
+              "qywx",
+              "webhook"
+            ],
+            "title": "Channel",
+            "default": "none"
+          },
+          "token_configured": {
+            "type": "boolean",
+            "title": "Token Configured",
+            "default": false
+          },
+          "topic_configured": {
+            "type": "boolean",
+            "title": "Topic Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AccountPushConfigOut"
+      },
+      "AccountRunLogRequest": {
+        "properties": {
+          "log_key": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Log Key"
+          },
+          "script_key": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Script Key",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "log_key"
+        ],
+        "title": "AccountRunLogRequest"
+      },
       "ActionMessageResponse": {
         "properties": {
           "ok": {
@@ -9493,6 +10107,65 @@
         ],
         "title": "ResetPasswordRequest"
       },
+      "RunAccountJobRequest": {
+        "properties": {
+          "script_key": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Script Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "script_key"
+        ],
+        "title": "RunAccountJobRequest"
+      },
+      "RunAccountJobResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "started": {
+            "type": "boolean",
+            "title": "Started",
+            "default": true
+          },
+          "script_key": {
+            "type": "string",
+            "title": "Script Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "ql_cron_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ql Cron Id"
+          },
+          "submitted_at": {
+            "type": "integer",
+            "title": "Submitted At",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "script_key"
+        ],
+        "title": "RunAccountJobResponse"
+      },
       "RuntimeJobToggleRequest": {
         "properties": {
           "enabled": {
@@ -10117,6 +10790,60 @@
         ],
         "title": "TaskTriggerResponse"
       },
+      "ToggleAccountJobRequest": {
+        "properties": {
+          "script_key": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Script Key"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "script_key",
+          "enabled"
+        ],
+        "title": "ToggleAccountJobRequest"
+      },
+      "ToggleAccountJobResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "provisioned": {
+            "type": "boolean",
+            "title": "Provisioned",
+            "default": false
+          },
+          "ql_cron_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ql Cron Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ToggleAccountJobResponse"
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -10273,6 +11000,44 @@
           "message"
         ],
         "title": "UnbindBoundAccountResponse"
+      },
+      "UpdateAccountPushRequest": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "serverchan",
+              "pushplus",
+              "qywx",
+              "webhook"
+            ],
+            "title": "Channel"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Token",
+            "default": ""
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel"
+        ],
+        "title": "UpdateAccountPushRequest"
       },
       "UpdateBoundAccountRemarkRequest": {
         "properties": {

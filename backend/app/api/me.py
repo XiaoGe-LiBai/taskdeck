@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -21,12 +21,25 @@ from app.models import (
     User,
     UserBoundAccount,
 )
+from app.core.redact import redact_text
 from app.schemas.me import (
+    AccountHostedJobOut,
+    AccountHostedJobsResponse,
+    AccountHostedRunOut,
+    AccountHostedRunsResponse,
+    AccountLogResponse,
+    AccountPushConfigOut,
+    AccountRunLogRequest,
     BoundAccountOut,
     MyAccountsResponse,
     RefreshBoundAccountResponse,
+    RunAccountJobRequest,
+    RunAccountJobResponse,
     SyncYybAccountsResponse,
+    ToggleAccountJobRequest,
+    ToggleAccountJobResponse,
     UnbindBoundAccountResponse,
+    UpdateAccountPushRequest,
     UpdateBoundAccountRemarkRequest,
     UpdateBoundAccountRemarkResponse,
 )
@@ -765,4 +778,356 @@ def update_bound_account_remark(
         ok=True,
         message="备注已保存（仅本地备注）",
         account=out,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Per-Account YYB-Go Independent Push & Hosted Jobs / Runs
+# ---------------------------------------------------------------------------
+
+_MAX_HOSTED_LOG_CHARS = 64_000
+_VALID_PUSH_CHANNELS = frozenset({"none", "serverchan", "pushplus", "qywx", "webhook"})
+
+
+def _load_owned_yyb_account(account_id: int, user_id: int) -> tuple[int, str, str]:
+    """Verify current user owns this YYB bound account and return (endpoint_id, external_ref, nickname)."""
+    with core_db.SessionLocal() as db:
+        acct = db.get(UserBoundAccount, account_id)
+        if acct is None or acct.user_id != user_id:
+            raise AppError(404, "BOUND_ACCOUNT_NOT_FOUND", "托管账号不存在或无权操作")
+        if acct.channel != "yyb":
+            raise AppError(400, "UNSUPPORTED_CHANNEL", "当前仅支持应用宝托管账号")
+        return acct.endpoint_id, acct.external_ref, acct.nickname or acct.external_ref
+
+
+def _map_yyb_hosted_error(exc: YybError) -> AppError:
+    msg = redact_text(exc.message or "应用宝容器请求失败")
+    if exc.code in ("ENDPOINT_STANDBY", "ENDPOINT_DISABLED", "YYB_STANDBY", "YYB_DISABLED"):
+        return AppError(503, exc.code, "所属应用宝容器当前处于离线或 STANDBY 状态，暂不可用")
+    if "面板 OpenAPI 未配置" in msg or ("青龙" in msg and "未配置" in msg):
+        return AppError(
+            503,
+            "YYB_QINGLONG_NOT_CONFIGURED",
+            "应用宝容器尚未对接青龙面板，请联系管理员在 YYB 容器中完成配置",
+        )
+    if exc.status_code == 409 or "子成员" in msg:
+        return AppError(409, "YYB_FLEET_MEMBER_NOT_ALLOWED", msg)
+    if exc.status_code == 400:
+        return AppError(400, "YYB_BAD_REQUEST", msg)
+    status = exc.status_code if exc.status_code in (400, 401, 403, 404, 409, 502, 503) else 502
+    return AppError(status, exc.code or "YYB_ERROR", msg)
+
+
+def _sanitize_hosted_log(raw: object) -> tuple[str, bool]:
+    text = redact_text(str(raw or ""))
+    if len(text) > _MAX_HOSTED_LOG_CHARS:
+        return text[-_MAX_HOSTED_LOG_CHARS:], True
+    return text, False
+
+
+def _normalize_push_out(data: dict) -> AccountPushConfigOut:
+    raw_ch = str(data.get("channel") or "none").strip().lower()
+    ch = raw_ch if raw_ch in _VALID_PUSH_CHANNELS else "none"
+    return AccountPushConfigOut(
+        channel=ch,  # type: ignore[arg-type]
+        token_configured=bool(data.get("token_configured")),
+        topic_configured=bool(data.get("topic_configured")),
+    )
+
+
+def _write_user_account_audit(
+    user: User,
+    action: str,
+    account_id: int,
+    after_obj: dict,
+) -> None:
+    with core_db.SessionLocal() as db, atomic_write_tx(db):
+        write_audit_log(
+            db,
+            user,
+            action=action,
+            target_type="user_bound_account",
+            target_id=account_id,
+            before_obj={},
+            after_obj=after_obj,
+        )
+
+
+@router.get(
+    "/accounts/{account_id}/push",
+    response_model=AccountPushConfigOut,
+    operation_id="getMyAccountPush",
+)
+async def get_my_account_push(
+    account_id: int,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> AccountPushConfigOut:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.push_config(ep_id, ref, client=http_client)
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+    return _normalize_push_out(data)
+
+
+@router.put(
+    "/accounts/{account_id}/push",
+    response_model=AccountPushConfigOut,
+    operation_id="updateMyAccountPush",
+)
+async def update_my_account_push(
+    account_id: int,
+    payload: UpdateAccountPushRequest,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> AccountPushConfigOut:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    clean_token = payload.token.strip()
+    if payload.channel == "webhook" and clean_token:
+        lower = clean_token.lower()
+        if not (lower.startswith("http://") or lower.startswith("https://")):
+            raise AppError(400, "INVALID_WEBHOOK_URL", "Webhook 地址必须以 http:// 或 https:// 开头")
+
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.update_push_config(
+            ep_id,
+            ref,
+            channel=payload.channel,
+            token=clean_token,
+            topic=payload.topic.strip() if payload.topic is not None else None,
+            client=http_client,
+        )
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    # Audit without ever logging raw push tokens, topics, or webhook URLs
+    await run_in_threadpool(
+        _write_user_account_audit,
+        user,
+        "bound_account.push.update",
+        account_id,
+        {
+            "channel": payload.channel,
+            "credential_updated": bool(clean_token),
+            "topic_updated": payload.topic is not None,
+        },
+    )
+    return _normalize_push_out(data)
+
+
+@router.get(
+    "/accounts/{account_id}/jobs",
+    response_model=AccountHostedJobsResponse,
+    operation_id="listMyAccountJobs",
+)
+async def list_my_account_jobs(
+    account_id: int,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> AccountHostedJobsResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.hosted_jobs(ep_id, ref, client=http_client)
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    raw_jobs = data.get("jobs") if isinstance(data.get("jobs"), list) else []
+    items: list[AccountHostedJobOut] = []
+    for row in raw_jobs:
+        if not isinstance(row, dict) or not row.get("script_key"):
+            continue
+        items.append(
+            AccountHostedJobOut(
+                script_key=str(row.get("script_key") or ""),
+                name=str(row.get("name") or row.get("script_key") or ""),
+                schedule=str(row.get("schedule") or ""),
+                provisioned=bool(row.get("provisioned")),
+                enabled=bool(row.get("enabled")),
+                running=bool(row.get("running")),
+                ql_cron_id=int(row["ql_cron_id"]) if row.get("ql_cron_id") is not None else None,
+                last_execution_at=int(row.get("last_execution_at") or 0),
+                last_running_time=int(row.get("last_running_time") or 0),
+                global_task_active=bool(row.get("global_task_active")),
+            )
+        )
+    return AccountHostedJobsResponse(items=items, count=len(items))
+
+
+@router.put(
+    "/accounts/{account_id}/jobs/enable",
+    response_model=ToggleAccountJobResponse,
+    operation_id="toggleMyAccountJob",
+)
+async def toggle_my_account_job(
+    account_id: int,
+    payload: ToggleAccountJobRequest,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> ToggleAccountJobResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.enable_hosted_job(
+            ep_id,
+            ref,
+            payload.script_key.strip(),
+            payload.enabled,
+            client=http_client,
+        )
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    await run_in_threadpool(
+        _write_user_account_audit,
+        user,
+        "bound_account.job.toggle",
+        account_id,
+        {"script_key": payload.script_key.strip(), "enabled": payload.enabled},
+    )
+    return ToggleAccountJobResponse(
+        ok=True,
+        enabled=bool(data.get("enabled", payload.enabled)),
+        provisioned=bool(data.get("provisioned", True)),
+        ql_cron_id=int(data["ql_cron_id"]) if data.get("ql_cron_id") is not None else None,
+    )
+
+
+@router.post(
+    "/accounts/{account_id}/jobs/run",
+    response_model=RunAccountJobResponse,
+    operation_id="runMyAccountJob",
+)
+async def run_my_account_job(
+    account_id: int,
+    payload: RunAccountJobRequest,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> RunAccountJobResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.run_hosted_job(
+            ep_id,
+            ref,
+            payload.script_key.strip(),
+            client=http_client,
+        )
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    await run_in_threadpool(
+        _write_user_account_audit,
+        user,
+        "bound_account.job.run",
+        account_id,
+        {"script_key": payload.script_key.strip(), "ql_cron_id": data.get("ql_cron_id")},
+    )
+    return RunAccountJobResponse(
+        ok=True,
+        started=bool(data.get("started", True)),
+        script_key=str(data.get("script_key") or payload.script_key.strip()),
+        name=str(data.get("name") or ""),
+        ql_cron_id=int(data["ql_cron_id"]) if data.get("ql_cron_id") is not None else None,
+        submitted_at=int(data.get("submitted_at") or 0),
+    )
+
+
+@router.get(
+    "/accounts/{account_id}/jobs/log",
+    response_model=AccountLogResponse,
+    operation_id="getMyAccountJobLog",
+)
+async def get_my_account_job_log(
+    account_id: int,
+    request: Request,
+    script_key: str = Query(..., min_length=1, max_length=200),
+    user: User = Depends(get_current_user_async),
+) -> AccountLogResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.hosted_job_log(ep_id, ref, script_key.strip(), client=http_client)
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    sanitized, truncated = _sanitize_hosted_log(data.get("log"))
+    return AccountLogResponse(
+        script_key=str(data.get("script_key") or script_key.strip()),
+        log_key="",
+        log=sanitized,
+        truncated=truncated,
+    )
+
+
+@router.get(
+    "/accounts/{account_id}/runs",
+    response_model=AccountHostedRunsResponse,
+    operation_id="listMyAccountRuns",
+)
+async def list_my_account_runs(
+    account_id: int,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> AccountHostedRunsResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.hosted_runs(ep_id, ref, client=http_client)
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    raw_runs = data.get("runs") if isinstance(data.get("runs"), list) else []
+    items: list[AccountHostedRunOut] = []
+    for row in raw_runs:
+        if not isinstance(row, dict) or not row.get("log_key"):
+            continue
+        items.append(
+            AccountHostedRunOut(
+                script_key=str(row.get("script_key") or ""),
+                name=str(row.get("name") or row.get("script_key") or ""),
+                ql_cron_id=int(row["ql_cron_id"]) if row.get("ql_cron_id") is not None else None,
+                log_key=str(row.get("log_key") or ""),
+                started_at=int(row.get("started_at") or 0),
+                size=int(row.get("size") or 0),
+                running=bool(row.get("running")),
+                status=str(row.get("status") or ""),
+            )
+        )
+    return AccountHostedRunsResponse(items=items, count=len(items))
+
+
+@router.post(
+    "/accounts/{account_id}/runs/log",
+    response_model=AccountLogResponse,
+    operation_id="getMyAccountRunLog",
+)
+async def get_my_account_run_log(
+    account_id: int,
+    payload: AccountRunLogRequest,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> AccountLogResponse:
+    ep_id, ref, _ = await run_in_threadpool(_load_owned_yyb_account, account_id, user.id)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        data = await yyb_async.hosted_run_log(
+            ep_id,
+            ref,
+            payload.log_key.strip(),
+            script_key=payload.script_key.strip(),
+            client=http_client,
+        )
+    except YybError as exc:
+        raise _map_yyb_hosted_error(exc) from exc
+
+    sanitized, truncated = _sanitize_hosted_log(data.get("log"))
+    return AccountLogResponse(
+        script_key=str(data.get("script_key") or payload.script_key.strip()),
+        log_key=str(data.get("log_key") or payload.log_key.strip()),
+        log=sanitized,
+        truncated=truncated,
     )
