@@ -571,3 +571,26 @@ class Announcement(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     published_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)
+
+
+class AccountRebindLink(Base):
+    """Single-use, time-limited TaskDeck-proxied QR rebind link for a bound YYB account."""
+
+    __tablename__ = "account_rebind_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    bound_account_id: Mapped[int] = mapped_column(
+        ForeignKey("user_bound_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    endpoint_id: Mapped[int] = mapped_column(
+        ForeignKey("service_endpoints.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    qr_session_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    used_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    revoked_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(64), nullable=False, default=utc_iso)

@@ -2030,6 +2030,36 @@ export type CheckinResponse = {
 };
 
 /**
+ * CreateRebindLinkResponse
+ */
+export type CreateRebindLinkResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Link Id
+     */
+    link_id: number;
+    /**
+     * Token
+     */
+    token: string;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+    /**
+     * Expires In Seconds
+     */
+    expires_in_seconds?: number;
+};
+
+/**
  * DashboardResponse
  */
 export type DashboardResponse = {
@@ -3115,6 +3145,134 @@ export type PublicAuthConfigResponse = {
 };
 
 /**
+ * PublicRebindInfoResponse
+ */
+export type PublicRebindInfoResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Status
+     */
+    status: 'active' | 'used' | 'expired' | 'revoked';
+    /**
+     * Nickname
+     */
+    nickname?: string;
+    /**
+     * Masked Ref
+     */
+    masked_ref?: string;
+    /**
+     * Login Channel
+     */
+    login_channel?: string;
+    /**
+     * Expires At
+     */
+    expires_at?: string;
+    /**
+     * Site Name
+     */
+    site_name?: string;
+};
+
+/**
+ * PublicRebindStartRequest
+ */
+export type PublicRebindStartRequest = {
+    /**
+     * Scan Channel
+     */
+    scan_channel?: 'pcmgr' | 'yyb' | 'gameassist';
+};
+
+/**
+ * PublicRebindStartResponse
+ */
+export type PublicRebindStartResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Status
+     */
+    status?: string;
+    /**
+     * Scan Channel
+     */
+    scan_channel?: string;
+    /**
+     * Effective Channel
+     */
+    effective_channel?: string;
+    /**
+     * Channel Forwarded
+     */
+    channel_forwarded?: boolean;
+    /**
+     * Channel Message
+     */
+    channel_message?: string;
+    /**
+     * Qr Image Url
+     */
+    qr_image_url: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+    /**
+     * Expires In Seconds
+     */
+    expires_in_seconds?: number;
+};
+
+/**
+ * PublicRebindStatusResponse
+ */
+export type PublicRebindStatusResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Status
+     */
+    status: 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'cancelled' | 'failed';
+    /**
+     * Nickname
+     */
+    nickname?: string | null;
+    /**
+     * Masked Ref
+     */
+    masked_ref?: string | null;
+    /**
+     * Error Message
+     */
+    error_message?: string;
+    /**
+     * Expires At
+     */
+    expires_at?: string;
+    /**
+     * Link Used
+     */
+    link_used?: boolean;
+};
+
+/**
  * PurchaseRequest
  */
 export type PurchaseRequest = {
@@ -3896,6 +4054,10 @@ export type UpdateBoundAccountRemarkResponse = {
      * Ok
      */
     ok?: boolean;
+    /**
+     * Synced To Upstream
+     */
+    synced_to_upstream?: boolean;
     /**
      * Message
      */
@@ -5428,6 +5590,36 @@ export type UpdateBoundAccountRemarkResponses = {
 
 export type UpdateBoundAccountRemarkResponse2 = UpdateBoundAccountRemarkResponses[keyof UpdateBoundAccountRemarkResponses];
 
+export type CreateMyAccountRebindLinkData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/me/accounts/{account_id}/rebind-link';
+};
+
+export type CreateMyAccountRebindLinkErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateMyAccountRebindLinkError = CreateMyAccountRebindLinkErrors[keyof CreateMyAccountRebindLinkErrors];
+
+export type CreateMyAccountRebindLinkResponses = {
+    /**
+     * Successful Response
+     */
+    200: CreateRebindLinkResponse;
+};
+
+export type CreateMyAccountRebindLinkResponse = CreateMyAccountRebindLinkResponses[keyof CreateMyAccountRebindLinkResponses];
+
 export type GetMyAccountPushData = {
     body?: never;
     path: {
@@ -5672,6 +5864,132 @@ export type GetMyAccountRunLogResponses = {
 };
 
 export type GetMyAccountRunLogResponse = GetMyAccountRunLogResponses[keyof GetMyAccountRunLogResponses];
+
+export type GetPublicRebindInfoData = {
+    body?: never;
+    path: {
+        /**
+         * Token
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/api/public/rebind/{token}';
+};
+
+export type GetPublicRebindInfoErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetPublicRebindInfoError = GetPublicRebindInfoErrors[keyof GetPublicRebindInfoErrors];
+
+export type GetPublicRebindInfoResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicRebindInfoResponse;
+};
+
+export type GetPublicRebindInfoResponse = GetPublicRebindInfoResponses[keyof GetPublicRebindInfoResponses];
+
+export type StartPublicRebindQrData = {
+    body: PublicRebindStartRequest;
+    path: {
+        /**
+         * Token
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/api/public/rebind/{token}/start';
+};
+
+export type StartPublicRebindQrErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type StartPublicRebindQrError = StartPublicRebindQrErrors[keyof StartPublicRebindQrErrors];
+
+export type StartPublicRebindQrResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicRebindStartResponse;
+};
+
+export type StartPublicRebindQrResponse = StartPublicRebindQrResponses[keyof StartPublicRebindQrResponses];
+
+export type GetPublicRebindQrImageData = {
+    body?: never;
+    path: {
+        /**
+         * Token
+         */
+        token: string;
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/public/rebind/{token}/qr-image/{session_id}';
+};
+
+export type GetPublicRebindQrImageErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetPublicRebindQrImageError = GetPublicRebindQrImageErrors[keyof GetPublicRebindQrImageErrors];
+
+export type GetPublicRebindQrImageResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type GetPublicRebindQrStatusData = {
+    body?: never;
+    path: {
+        /**
+         * Token
+         */
+        token: string;
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/public/rebind/{token}/status/{session_id}';
+};
+
+export type GetPublicRebindQrStatusErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetPublicRebindQrStatusError = GetPublicRebindQrStatusErrors[keyof GetPublicRebindQrStatusErrors];
+
+export type GetPublicRebindQrStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicRebindStatusResponse;
+};
+
+export type GetPublicRebindQrStatusResponse = GetPublicRebindQrStatusResponses[keyof GetPublicRebindQrStatusResponses];
 
 export type ListNotificationsData = {
     body?: never;

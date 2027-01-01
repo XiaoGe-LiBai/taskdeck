@@ -17,6 +17,7 @@ ENDPOINT_FERNET_INFO = b"taskdeck-endpoint-fernet-v1"
 SMTP_FERNET_INFO = b"taskdeck-smtp-fernet-v1"
 CARD_HMAC_INFO = b"taskdeck-card-hmac-v1"
 EMAIL_OTP_HMAC_INFO = b"taskdeck-email-otp-v1"
+REBIND_LINK_HMAC_INFO = b"taskdeck-rebind-link-hmac-v1"
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,16 @@ def get_card_hmac_key(secret_key: str | None = None) -> bytes:
 
 def get_email_otp_hmac_key(secret_key: str | None = None) -> bytes:
     return _derive_subkey(_resolve_master_secret(secret_key), EMAIL_OTP_HMAC_INFO)
+
+
+def get_rebind_link_hmac_key(secret_key: str | None = None) -> bytes:
+    return _derive_subkey(_resolve_master_secret(secret_key), REBIND_LINK_HMAC_INFO)
+
+
+def hash_rebind_token(token: str, *, secret_key: str | None = None) -> str:
+    key = get_rebind_link_hmac_key(secret_key)
+    normalized = token.strip()
+    return hmac.new(key, normalized.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def encrypt_secret(plaintext: str | None, *, secret_key: str | None = None) -> str | None:

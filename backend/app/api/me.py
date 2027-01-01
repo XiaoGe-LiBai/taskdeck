@@ -1,8 +1,9 @@
 """User bound accounts, container refresh, cascade unbind, and hosting slot management."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
+import secrets
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, delete, func, select, update
@@ -11,10 +12,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.activities import _record_ql_sync_log, _resolve_ql_sync_target
 from app.core import db as core_db
+from app.core.crypto import hash_rebind_token
 from app.core.db import atomic_write_tx, get_db, utc_iso, utc_now
 from app.core.errors import AppError
 from app.deps import get_current_user, get_current_user_async
 from app.models import (
+    AccountRebindLink,
     Project,
     ProjectEnrollment,
     ServiceEndpoint,
@@ -31,6 +34,7 @@ from app.schemas.me import (
     AccountPushConfigOut,
     AccountRunLogRequest,
     BoundAccountOut,
+    CreateRebindLinkResponse,
     MyAccountsResponse,
     RefreshBoundAccountResponse,
     RunAccountJobRequest,
@@ -719,40 +723,39 @@ async def sync_my_yyb_accounts(
     )
 
 
-@router.patch(
-    "/bound-accounts/{account_id}/remark",
-    response_model=UpdateBoundAccountRemarkResponse,
-    operation_id="updateBoundAccountRemark",
-)
-def update_bound_account_remark(
+def _save_remark_local(
     account_id: int,
-    payload: UpdateBoundAccountRemarkRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> UpdateBoundAccountRemarkResponse:
-    remark = (payload.remark or "").strip()
-    if len(remark) > 100:
-        raise AppError(400, "REMARK_TOO_LONG", "备注长度不能超过 100 个字符")
-
-    with atomic_write_tx(db):
+    user_id: int,
+    user_role: str,
+    remark: str,
+    *,
+    synced_upstream: bool = False,
+) -> tuple[BoundAccountOut, str, int, str]:
+    with core_db.SessionLocal() as db, atomic_write_tx(db):
         acct = db.get(UserBoundAccount, account_id)
         if not acct:
             raise AppError(404, "BOUND_ACCOUNT_NOT_FOUND", "未找到该绑定账号")
-        if acct.user_id != user.id and user.role != "admin":
+        if acct.user_id != user_id and user_role != "admin":
             raise AppError(403, "FORBIDDEN", "无权修改他人的账号备注")
 
+        actor = db.get(User, user_id)
         old_remark = acct.remark or ""
         acct.remark = remark
+        if synced_upstream:
+            meta = _safe_meta(acct.meta_json)
+            meta["remark"] = remark
+            acct.meta_json = json.dumps(meta, ensure_ascii=False)
         acct.updated_at = utc_iso()
-        write_audit_log(
-            db,
-            user,
-            "bound_account.remark.update",
-            "user_bound_account",
-            acct.id,
-            {"remark": old_remark},
-            {"remark": remark},
-        )
+        if not synced_upstream and actor is not None:
+            write_audit_log(
+                db,
+                actor,
+                "bound_account.remark.update",
+                "user_bound_account",
+                acct.id,
+                {"remark": old_remark},
+                {"remark": remark},
+            )
         db.flush()
         ep = db.get(ServiceEndpoint, acct.endpoint_id)
         ep_name = ep.name if ep else ""
@@ -773,12 +776,136 @@ def update_bound_account_remark(
             endpoint_status=ep_status,
             enrolled_projects_count=enrolled_cnt,
         )
+        return out, acct.channel, acct.endpoint_id, acct.external_ref
 
+
+@router.patch(
+    "/bound-accounts/{account_id}/remark",
+    response_model=UpdateBoundAccountRemarkResponse,
+    operation_id="updateBoundAccountRemark",
+)
+async def update_bound_account_remark(
+    account_id: int,
+    payload: UpdateBoundAccountRemarkRequest,
+    request: Request,
+    user: User = Depends(get_current_user_async),
+) -> UpdateBoundAccountRemarkResponse:
+    remark = (payload.remark or "").strip()
+    if len(remark) > 100:
+        raise AppError(400, "REMARK_TOO_LONG", "备注长度不能超过 100 个字符")
+
+    out, channel, ep_id, external_ref = await run_in_threadpool(
+        _save_remark_local, account_id, user.id, user.role, remark, synced_upstream=False
+    )
+
+    if channel != "yyb":
+        return UpdateBoundAccountRemarkResponse(
+            ok=True,
+            synced_to_upstream=False,
+            message="备注已保存",
+            account=out,
+        )
+
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        await yyb_async.set_remark(ep_id, external_ref, remark, client=http_client)
+    except YybError:
+        return UpdateBoundAccountRemarkResponse(
+            ok=True,
+            synced_to_upstream=False,
+            message="本地备注已保存，但同步至应用宝容器失败（容器离线或暂不可用）",
+            account=out,
+        )
+
+    out, _, _, _ = await run_in_threadpool(
+        _save_remark_local, account_id, user.id, user.role, remark, synced_upstream=True
+    )
     return UpdateBoundAccountRemarkResponse(
         ok=True,
-        message="备注已保存（仅本地备注）",
+        synced_to_upstream=True,
+        message="备注已保存并同步至应用宝容器",
         account=out,
     )
+
+
+REBIND_LINK_TTL_SECONDS = 1800
+
+
+def _create_rebind_link_sync(account_id: int, user_id: int) -> CreateRebindLinkResponse:
+    now = utc_now()
+    now_ts = utc_iso(now)
+    exp_ts = utc_iso(now + timedelta(seconds=REBIND_LINK_TTL_SECONDS))
+    raw_token = secrets.token_urlsafe(24)
+    tok_hash = hash_rebind_token(raw_token)
+
+    with core_db.SessionLocal() as db, atomic_write_tx(db):
+        acct = db.get(UserBoundAccount, account_id)
+        if acct is None or acct.user_id != user_id:
+            raise AppError(404, "BOUND_ACCOUNT_NOT_FOUND", "托管账号不存在或无权操作")
+        if acct.channel != "yyb":
+            raise AppError(400, "UNSUPPORTED_CHANNEL", "当前仅支持为应用宝账号生成更新链接")
+
+        # Single-active mutex: revoke any prior unused links for this bound account
+        db.execute(
+            update(AccountRebindLink)
+            .where(
+                AccountRebindLink.bound_account_id == acct.id,
+                AccountRebindLink.used_at.is_(None),
+                AccountRebindLink.revoked_at.is_(None),
+            )
+            .values(revoked_at=now_ts)
+        )
+
+        link = AccountRebindLink(
+            token_hash=tok_hash,
+            user_id=user_id,
+            bound_account_id=acct.id,
+            endpoint_id=acct.endpoint_id,
+            qr_session_id=None,
+            expires_at=exp_ts,
+            used_at=None,
+            revoked_at=None,
+            created_at=now_ts,
+        )
+        db.add(link)
+        db.flush()
+
+        actor = db.get(User, user_id)
+        if actor is not None:
+            write_audit_log(
+                db,
+                actor,
+                "bound_account.rebind_link.create",
+                "account_rebind_link",
+                link.id,
+                {},
+                {
+                    "bound_account_id": acct.id,
+                    "link_id": link.id,
+                    "expires_at": exp_ts,
+                },
+            )
+
+        return CreateRebindLinkResponse(
+            ok=True,
+            link_id=link.id,
+            token=raw_token,
+            path=f"/rebind/{raw_token}",
+            expires_at=exp_ts,
+            expires_in_seconds=REBIND_LINK_TTL_SECONDS,
+        )
+
+
+@router.post(
+    "/accounts/{account_id}/rebind-link",
+    response_model=CreateRebindLinkResponse,
+    operation_id="createMyAccountRebindLink",
+)
+async def create_my_account_rebind_link(
+    account_id: int,
+    user: User = Depends(get_current_user_async),
+) -> CreateRebindLinkResponse:
+    return await run_in_threadpool(_create_rebind_link_sync, account_id, user.id)
 
 
 # ---------------------------------------------------------------------------

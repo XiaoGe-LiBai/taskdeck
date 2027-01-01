@@ -3103,6 +3103,40 @@ export const CheckinResponseSchema = {
     title: 'CheckinResponse'
 } as const;
 
+export const CreateRebindLinkResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        link_id: {
+            type: 'integer',
+            title: 'Link Id'
+        },
+        token: {
+            type: 'string',
+            title: 'Token'
+        },
+        path: {
+            type: 'string',
+            title: 'Path'
+        },
+        expires_at: {
+            type: 'string',
+            title: 'Expires At'
+        },
+        expires_in_seconds: {
+            type: 'integer',
+            title: 'Expires In Seconds',
+            default: 1800
+        }
+    },
+    type: 'object',
+    required: ['link_id', 'token', 'path', 'expires_at'],
+    title: 'CreateRebindLinkResponse'
+} as const;
+
 export const DashboardResponseSchema = {
     properties: {
         user: {
@@ -4652,6 +4686,176 @@ export const PublicAuthConfigResponseSchema = {
     title: 'PublicAuthConfigResponse'
 } as const;
 
+export const PublicRebindInfoResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        status: {
+            type: 'string',
+            enum: ['active', 'used', 'expired', 'revoked'],
+            title: 'Status'
+        },
+        nickname: {
+            type: 'string',
+            title: 'Nickname',
+            default: ''
+        },
+        masked_ref: {
+            type: 'string',
+            title: 'Masked Ref',
+            default: ''
+        },
+        login_channel: {
+            type: 'string',
+            title: 'Login Channel',
+            default: 'pcmgr'
+        },
+        expires_at: {
+            type: 'string',
+            title: 'Expires At',
+            default: ''
+        },
+        site_name: {
+            type: 'string',
+            title: 'Site Name',
+            default: '托管鸭 · TaskDeck'
+        }
+    },
+    type: 'object',
+    required: ['status'],
+    title: 'PublicRebindInfoResponse'
+} as const;
+
+export const PublicRebindStartRequestSchema = {
+    properties: {
+        scan_channel: {
+            type: 'string',
+            enum: ['pcmgr', 'yyb', 'gameassist'],
+            title: 'Scan Channel',
+            default: 'pcmgr'
+        }
+    },
+    type: 'object',
+    title: 'PublicRebindStartRequest'
+} as const;
+
+export const PublicRebindStartResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        status: {
+            type: 'string',
+            title: 'Status',
+            default: 'waiting'
+        },
+        scan_channel: {
+            type: 'string',
+            title: 'Scan Channel',
+            default: 'pcmgr'
+        },
+        effective_channel: {
+            type: 'string',
+            title: 'Effective Channel',
+            default: ''
+        },
+        channel_forwarded: {
+            type: 'boolean',
+            title: 'Channel Forwarded',
+            default: false
+        },
+        channel_message: {
+            type: 'string',
+            title: 'Channel Message',
+            default: ''
+        },
+        qr_image_url: {
+            type: 'string',
+            title: 'Qr Image Url'
+        },
+        expires_at: {
+            type: 'string',
+            title: 'Expires At'
+        },
+        expires_in_seconds: {
+            type: 'integer',
+            title: 'Expires In Seconds',
+            default: 180
+        }
+    },
+    type: 'object',
+    required: ['session_id', 'qr_image_url', 'expires_at'],
+    title: 'PublicRebindStartResponse'
+} as const;
+
+export const PublicRebindStatusResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        status: {
+            type: 'string',
+            enum: ['waiting', 'scanned', 'confirmed', 'expired', 'cancelled', 'failed'],
+            title: 'Status'
+        },
+        nickname: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Nickname'
+        },
+        masked_ref: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Masked Ref'
+        },
+        error_message: {
+            type: 'string',
+            title: 'Error Message',
+            default: ''
+        },
+        expires_at: {
+            type: 'string',
+            title: 'Expires At',
+            default: ''
+        },
+        link_used: {
+            type: 'boolean',
+            title: 'Link Used',
+            default: false
+        }
+    },
+    type: 'object',
+    required: ['session_id', 'status'],
+    title: 'PublicRebindStatusResponse'
+} as const;
+
 export const PurchaseRequestSchema = {
     properties: {
         product_id: {
@@ -5744,10 +5948,15 @@ export const UpdateBoundAccountRemarkResponseSchema = {
             title: 'Ok',
             default: true
         },
+        synced_to_upstream: {
+            type: 'boolean',
+            title: 'Synced To Upstream',
+            default: false
+        },
         message: {
             type: 'string',
             title: 'Message',
-            default: '备注已保存（仅本地备注）'
+            default: '备注已保存并同步至应用宝容器'
         },
         account: {
             '$ref': '#/components/schemas/BoundAccountOut'

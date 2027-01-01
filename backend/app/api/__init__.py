@@ -14,6 +14,7 @@ from app.api import (
     notifications,
     payments,
     points,
+    public_rebind,
     sse,
 )
 from app.api.admin import runtime as admin_runtime
@@ -30,6 +31,7 @@ api_router.include_router(points.router)
 api_router.include_router(points.products_alias_router)
 api_router.include_router(activities.router)
 api_router.include_router(me.router)
+api_router.include_router(public_rebind.router)
 api_router.include_router(notifications.router)
 api_router.include_router(payments.router)
 api_router.include_router(admin_runtime.events_router)

@@ -74,8 +74,56 @@ class UpdateBoundAccountRemarkRequest(BaseModel):
 
 class UpdateBoundAccountRemarkResponse(BaseModel):
     ok: bool = True
-    message: str = "备注已保存（仅本地备注）"
+    synced_to_upstream: bool = False
+    message: str = "备注已保存并同步至应用宝容器"
     account: BoundAccountOut
+
+
+class CreateRebindLinkResponse(BaseModel):
+    ok: bool = True
+    link_id: int
+    token: str
+    path: str
+    expires_at: str
+    expires_in_seconds: int = 1800
+
+
+class PublicRebindInfoResponse(BaseModel):
+    ok: bool = True
+    status: Literal["active", "used", "expired", "revoked"]
+    nickname: str = ""
+    masked_ref: str = ""
+    login_channel: str = "pcmgr"
+    expires_at: str = ""
+    site_name: str = "托管鸭 · TaskDeck"
+
+
+class PublicRebindStartRequest(BaseModel):
+    scan_channel: Literal["pcmgr", "yyb", "gameassist"] = "pcmgr"
+
+
+class PublicRebindStartResponse(BaseModel):
+    ok: bool = True
+    session_id: str
+    status: str = "waiting"
+    scan_channel: str = "pcmgr"
+    effective_channel: str = ""
+    channel_forwarded: bool = False
+    channel_message: str = ""
+    qr_image_url: str
+    expires_at: str
+    expires_in_seconds: int = 180
+
+
+class PublicRebindStatusResponse(BaseModel):
+    ok: bool = True
+    session_id: str
+    status: Literal["waiting", "scanned", "confirmed", "expired", "cancelled", "failed"]
+    nickname: str | None = None
+    masked_ref: str | None = None
+    error_message: str = ""
+    expires_at: str = ""
+    link_used: bool = False
 
 
 # ---------------------------------------------------------------------------

@@ -1575,6 +1575,48 @@
         }
       }
     },
+    "/api/me/accounts/{account_id}/rebind-link": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Create My Account Rebind Link",
+        "operationId": "createMyAccountRebindLink",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateRebindLinkResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/me/accounts/{account_id}/push": {
       "get": {
         "tags": [
@@ -1943,6 +1985,200 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountLogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/rebind/{token}": {
+      "get": {
+        "tags": [
+          "public-rebind"
+        ],
+        "summary": "Get Public Rebind Info",
+        "operationId": "getPublicRebindInfo",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRebindInfoResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/rebind/{token}/start": {
+      "post": {
+        "tags": [
+          "public-rebind"
+        ],
+        "summary": "Start Public Rebind Qr",
+        "operationId": "startPublicRebindQr",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicRebindStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRebindStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/rebind/{token}/qr-image/{session_id}": {
+      "get": {
+        "tags": [
+          "public-rebind"
+        ],
+        "summary": "Get Public Rebind Qr Image",
+        "operationId": "getPublicRebindQrImage",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/rebind/{token}/status/{session_id}": {
+      "get": {
+        "tags": [
+          "public-rebind"
+        ],
+        "summary": "Get Public Rebind Qr Status",
+        "operationId": "getPublicRebindQrStatus",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRebindStatusResponse"
                 }
               }
             }
@@ -8095,6 +8331,44 @@
         ],
         "title": "CheckinResponse"
       },
+      "CreateRebindLinkResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "link_id": {
+            "type": "integer",
+            "title": "Link Id"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "title": "Expires In Seconds",
+            "default": 1800
+          }
+        },
+        "type": "object",
+        "required": [
+          "link_id",
+          "token",
+          "path",
+          "expires_at"
+        ],
+        "title": "CreateRebindLinkResponse"
+      },
       "DashboardResponse": {
         "properties": {
           "user": {
@@ -9857,6 +10131,197 @@
         "type": "object",
         "title": "PublicAuthConfigResponse"
       },
+      "PublicRebindInfoResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "used",
+              "expired",
+              "revoked"
+            ],
+            "title": "Status"
+          },
+          "nickname": {
+            "type": "string",
+            "title": "Nickname",
+            "default": ""
+          },
+          "masked_ref": {
+            "type": "string",
+            "title": "Masked Ref",
+            "default": ""
+          },
+          "login_channel": {
+            "type": "string",
+            "title": "Login Channel",
+            "default": "pcmgr"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "default": ""
+          },
+          "site_name": {
+            "type": "string",
+            "title": "Site Name",
+            "default": "托管鸭 · TaskDeck"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PublicRebindInfoResponse"
+      },
+      "PublicRebindStartRequest": {
+        "properties": {
+          "scan_channel": {
+            "type": "string",
+            "enum": [
+              "pcmgr",
+              "yyb",
+              "gameassist"
+            ],
+            "title": "Scan Channel",
+            "default": "pcmgr"
+          }
+        },
+        "type": "object",
+        "title": "PublicRebindStartRequest"
+      },
+      "PublicRebindStartResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "waiting"
+          },
+          "scan_channel": {
+            "type": "string",
+            "title": "Scan Channel",
+            "default": "pcmgr"
+          },
+          "effective_channel": {
+            "type": "string",
+            "title": "Effective Channel",
+            "default": ""
+          },
+          "channel_forwarded": {
+            "type": "boolean",
+            "title": "Channel Forwarded",
+            "default": false
+          },
+          "channel_message": {
+            "type": "string",
+            "title": "Channel Message",
+            "default": ""
+          },
+          "qr_image_url": {
+            "type": "string",
+            "title": "Qr Image Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "title": "Expires In Seconds",
+            "default": 180
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "qr_image_url",
+          "expires_at"
+        ],
+        "title": "PublicRebindStartResponse"
+      },
+      "PublicRebindStatusResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "scanned",
+              "confirmed",
+              "expired",
+              "cancelled",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "masked_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Masked Ref"
+          },
+          "error_message": {
+            "type": "string",
+            "title": "Error Message",
+            "default": ""
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "default": ""
+          },
+          "link_used": {
+            "type": "boolean",
+            "title": "Link Used",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "status"
+        ],
+        "title": "PublicRebindStatusResponse"
+      },
       "PurchaseRequest": {
         "properties": {
           "product_id": {
@@ -11058,10 +11523,15 @@
             "title": "Ok",
             "default": true
           },
+          "synced_to_upstream": {
+            "type": "boolean",
+            "title": "Synced To Upstream",
+            "default": false
+          },
           "message": {
             "type": "string",
             "title": "Message",
-            "default": "备注已保存（仅本地备注）"
+            "default": "备注已保存并同步至应用宝容器"
           },
           "account": {
             "$ref": "#/components/schemas/BoundAccountOut"

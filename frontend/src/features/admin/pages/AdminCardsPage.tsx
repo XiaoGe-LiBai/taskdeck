@@ -42,7 +42,35 @@ import {
 } from '@/features/admin/components/AdminPrimitives'
 import { sanitizeExportCell } from '@/features/admin/components/UnitHelpers'
 
-const CHANNEL_PRESETS = ['default', 'wechat', 'group', 'activity', 'promo', 'vip'] as const
+const CHANNEL_PRESETS = [
+  { value: '默认渠道', label: '默认渠道' },
+  { value: '微信好友', label: '微信好友' },
+  { value: '微信群福利', label: '微信群福利' },
+  { value: 'QQ群福利', label: 'QQ群福利' },
+  { value: '活动奖励', label: '活动奖励' },
+  { value: 'VIP专属', label: 'VIP专属' },
+  { value: '新人礼遇', label: '新人礼遇' },
+  { value: '签到/抽奖', label: '签到 / 抽奖' },
+  { value: '节日/推广', label: '节日 / 推广' },
+  { value: '补偿发放', label: '补偿发放' },
+  { value: '赞助/充值', label: '赞助 / 充值' },
+  { value: '内测体验', label: '内测体验' },
+] as const
+
+const LEGACY_CHANNEL_LABELS: Record<string, string> = {
+  default: '默认渠道',
+  wechat: '微信好友',
+  group: '微信群福利',
+  activity: '活动奖励',
+  promo: '节日/推广',
+  vip: 'VIP专属',
+}
+
+function formatChannelTag(tag?: string | null): string {
+  const raw = (tag || '').trim()
+  if (!raw) return '默认渠道'
+  return LEGACY_CHANNEL_LABELS[raw.toLowerCase()] ?? raw
+}
 const DENOM_PRESETS = [
   { label: '1.00', value: 100 },
   { label: '5.00', value: 500 },
@@ -100,7 +128,7 @@ function AdminCardsContent() {
   const [count, setCount] = useState('10')
   const [pointsValue, setPointsValue] = useState('1000')
   const [prefix, setPrefix] = useState('XG')
-  const [createChannelPreset, setCreateChannelPreset] = useState('default')
+  const [createChannelPreset, setCreateChannelPreset] = useState('默认渠道')
   const [createChannelCustom, setCreateChannelCustom] = useState('')
 
   // One-time plaintext export modal
@@ -117,7 +145,7 @@ function AdminCardsContent() {
     open: false,
     batchId: '',
     pointsValue: 0,
-    channelTag: 'default',
+    channelTag: '默认渠道',
     creatorLabel: '',
     createdAt: '',
     codes: [],
@@ -190,7 +218,7 @@ function AdminCardsContent() {
       }
       const finalChannel =
         createChannelPreset === '__custom__'
-          ? createChannelCustom.trim() || 'default'
+          ? createChannelCustom.trim() || '默认渠道'
           : createChannelPreset
       return unwrapOrThrow(
         await adminCreateCardBatch({
@@ -209,7 +237,7 @@ function AdminCardsContent() {
         open: true,
         batchId: res.batch_id,
         pointsValue: res.points_value,
-        channelTag: res.channel_tag || 'default',
+        channelTag: formatChannelTag(res.channel_tag),
         creatorLabel: res.creator_label || '',
         createdAt: res.created_at || new Date().toISOString(),
         codes: res.codes,
@@ -426,7 +454,7 @@ function AdminCardsContent() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="violet">{b.channel_tag || 'default'}</Badge>
+                        <Badge tone="violet">{formatChannelTag(b.channel_tag)}</Badge>
                         <Badge tone="dark">{formatPoints(b.points_value)} PTS</Badge>
                       </div>
                     </div>
@@ -621,7 +649,7 @@ function AdminCardsContent() {
                                   {formatPoints(card.points_value)} PTS
                                 </div>
                                 <Badge tone="neutral" className="mt-1 px-2 py-0 text-[9px]">
-                                  {card.channel_tag || 'default'}
+                                  {formatChannelTag(card.channel_tag)}
                                 </Badge>
                               </td>
                               <td className="px-3 py-3">
@@ -743,7 +771,7 @@ function AdminCardsContent() {
               />
             </div>
             <div>
-              <FieldLabel label="前缀 (prefix)" hint="默认 TD" />
+              <FieldLabel label="前缀 (prefix)" hint="默认 XG" />
               <Input
                 maxLength={12}
                 value={prefix}
@@ -787,7 +815,7 @@ function AdminCardsContent() {
           <div>
             <FieldLabel
               label="来源/渠道标签（仅筛选统计）"
-              hint="默认 default，不影响兑换逻辑"
+              hint="默认「默认渠道」，不影响兑换逻辑"
             />
             <select
               className={ADMIN_SELECT_CLASS}
@@ -795,8 +823,8 @@ function AdminCardsContent() {
               onChange={(e) => setCreateChannelPreset(e.target.value)}
             >
               {CHANNEL_PRESETS.map((ch) => (
-                <option key={ch} value={ch}>
-                  {ch}
+                <option key={ch.value} value={ch.value}>
+                  {ch.label}
                 </option>
               ))}
               <option value="__custom__">自定义标签…</option>
@@ -807,7 +835,7 @@ function AdminCardsContent() {
                 maxLength={64}
                 value={createChannelCustom}
                 onChange={(e) => setCreateChannelCustom(e.target.value)}
-                placeholder="输入自定义渠道标签"
+                placeholder="输入自定义渠道标签（如：周年庆、朋友内推）"
               />
             )}
           </div>

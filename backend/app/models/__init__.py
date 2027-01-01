@@ -1,4 +1,5 @@
 from app.models.entities import (
+    AccountRebindLink,
     Announcement,
     ActivityResult,
     AuditLog,
@@ -25,6 +26,7 @@ from app.models.entities import (
 )
 
 __all__ = [
+    "AccountRebindLink",
     "Announcement",
     "ActivityResult",
     "AuditLog",

@@ -21,6 +21,7 @@ import { LoginView } from '@/features/auth/LoginView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
 import { MeView } from '@/features/me/MeView'
 import { PointsView } from '@/features/points/PointsView'
+import { PublicRebindView } from '@/features/rebind/PublicRebindView'
 import { setUnauthorizedHandler, unwrapOrThrow } from '@/lib/apiClient'
 import { broadcastAuthEvent, setStoredToken, subscribeAuthSync } from '@/lib/auth'
 
@@ -82,10 +83,12 @@ function AuthGateLayout() {
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const searchStr = useRouterState({ select: (s) => s.location.searchStr })
+  const isPublicRebind = pathname === '/rebind' || pathname.startsWith('/rebind/')
 
   const meQuery = useQuery({
     queryKey: ['me'],
     queryFn: async () => unwrapOrThrow(await authMe()),
+    enabled: !isPublicRebind,
     retry: false,
     staleTime: 30_000,
   })
@@ -93,6 +96,7 @@ function AuthGateLayout() {
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: async () => unwrapOrThrow(await getHealth()),
+    enabled: !isPublicRebind,
     staleTime: 30_000,
   })
 
@@ -127,6 +131,10 @@ function AuthGateLayout() {
     await qc.cancelQueries()
     qc.setQueryData<UserProfile | null>(['me'], null)
     qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
+  }
+
+  if (isPublicRebind) {
+    return <Outlet />
   }
 
   if (meQuery.isLoading) {
@@ -239,12 +247,19 @@ const loginRoute = createRoute({
   component: LoginRedirectView,
 })
 
+const rebindRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/rebind/$token',
+  component: PublicRebindView,
+})
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   pointsRoute,
   activitiesRoute,
   meRoute,
   loginRoute,
+  rebindRoute,
   ...createAdminRoutes(rootRoute),
 ])
 

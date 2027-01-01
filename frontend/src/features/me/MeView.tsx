@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   KeyRound,
+  Link2,
   LogOut,
   Pencil,
   Plus,
@@ -22,6 +23,7 @@ import type { BoundAccountOut, UserProfile } from '@/lib/api/types.gen'
 import {
   authLogoutAll,
   authMe,
+  createMyAccountRebindLink,
   listMyAccounts,
   refreshMyAccount,
   syncMyYybAccounts,
@@ -96,6 +98,8 @@ export function MeView() {
   const [pushModalTarget, setPushModalTarget] = useState<BoundAccountOut | null>(null)
   const [jobsModalTarget, setJobsModalTarget] = useState<BoundAccountOut | null>(null)
   const [refreshingId, setRefreshingId] = useState<number | null>(null)
+  const [rebindLinkPendingId, setRebindLinkPendingId] = useState<number | null>(null)
+  const [copiedRebindLinkId, setCopiedRebindLinkId] = useState<number | null>(null)
 
   const meQuery = useQuery({
     queryKey: ['me'],
@@ -132,6 +136,31 @@ export function MeView() {
       qc.invalidateQueries({ queryKey: ['my-accounts'] })
     },
     onSettled: () => setRefreshingId(null),
+  })
+
+  const rebindLinkMutation = useMutation({
+    mutationFn: async (accountId: number) => {
+      setRebindLinkPendingId(accountId)
+      return {
+        accountId,
+        res: unwrapOrThrow(await createMyAccountRebindLink({ path: { account_id: accountId } })),
+      }
+    },
+    onSuccess: async ({ accountId, res }) => {
+      const fullUrl = `${window.location.origin}${res.path}`
+      const copyRes = await copyText(fullUrl)
+      if (copyRes.ok) {
+        setCopiedRebindLinkId(accountId)
+        push('已复制更新链接（30 分钟有效，单次使用）', 'sage')
+        window.setTimeout(() => {
+          setCopiedRebindLinkId((prev) => (prev === accountId ? null : prev))
+        }, 2500)
+      } else {
+        window.prompt('复制失败，请手动复制此更新链接（30 分钟有效，单次使用）：', fullUrl)
+      }
+    },
+    onError: (err: Error) => push(err.message, 'rose'),
+    onSettled: () => setRebindLinkPendingId(null),
   })
 
   const unbindMutation = useMutation({
@@ -196,7 +225,7 @@ export function MeView() {
         body: JSON.stringify({ remark }),
       })
       const data = (await resp.json().catch(() => null)) as
-        | { ok?: boolean; message?: string; account?: BoundAccountOut }
+        | { ok?: boolean; synced_to_upstream?: boolean; message?: string; account?: BoundAccountOut }
         | null
       if (!resp.ok) {
         throw new Error(data?.message || `保存备注失败 (${resp.status})`)
@@ -206,7 +235,9 @@ export function MeView() {
     onSuccess: (res) => {
       setEditingRemarkId(null)
       setRemarkDraft('')
-      push(res?.message || '备注已保存（仅本地备注）', 'sage')
+      const tone =
+        res?.synced_to_upstream === false && res?.message?.includes('失败') ? 'amber' : 'sage'
+      push(res?.message || '备注已保存并同步至应用宝容器', tone)
       void qc.invalidateQueries({ queryKey: ['my-accounts'] })
     },
     onError: (err: Error) => push(err.message, 'rose'),
@@ -662,7 +693,7 @@ export function MeView() {
                                 setRemarkDraft('')
                               }
                             }}
-                            placeholder="输入仅本地备注（最多 100 字）"
+                            placeholder="输入账号备注（保存后同步至应用宝容器）"
                             autoFocus
                             className="h-7 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-2 text-xs text-ink outline-none focus:border-pill/40"
                           />
@@ -693,7 +724,7 @@ export function MeView() {
                         </div>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="shrink-0 text-ink-muted">本地备注</span>
+                          <span className="shrink-0 text-ink-muted">账号备注</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -701,7 +732,7 @@ export function MeView() {
                               setRemarkDraft(acc.remark || '')
                             }}
                             className="inline-flex min-w-0 items-center gap-1 text-right text-ink hover:text-ink-muted cursor-pointer"
-                            title="点击编辑备注（仅本地备注）"
+                            title="点击编辑备注（保存后自动同步至应用宝容器）"
                           >
                             <span
                               className={cn(
@@ -745,6 +776,20 @@ export function MeView() {
                         >
                           <RefreshCw className={cn('size-3.5', isRefreshing && 'animate-spin')} />
                           刷新
+                        </PillButton>
+                        <PillButton
+                          size="sm"
+                          variant="secondary"
+                          disabled={rebindLinkPendingId === acc.id && rebindLinkMutation.isPending}
+                          onClick={() => rebindLinkMutation.mutate(acc.id)}
+                          title="生成 30 分钟单次有效的免登录扫码更新链接"
+                        >
+                          {copiedRebindLinkId === acc.id ? (
+                            <Check className="size-3.5 text-sage" />
+                          ) : (
+                            <Link2 className="size-3.5" />
+                          )}
+                          {copiedRebindLinkId === acc.id ? '已复制链接' : '更新链接'}
                         </PillButton>
                         <PillButton
                           size="sm"
