@@ -1222,16 +1222,25 @@ def format_account_refs_value(
 
 
 def build_inject_export_line(var_name: str, value: str) -> str:
-    """Emit a safe same-shell export line, using ANSI-C $'...' quoting for multiline values."""
-    import shlex
+    """Emit a safe same-shell export line.
 
+    Uses ANSI-C `$'...'` quoting for multiline values and always double-quotes
+    single-line values (`export VAR="value"`) with shell-special characters escaped,
+    matching QingLong `config.sh` conventions.
+    """
     clean_var = (var_name or "").strip()
     if not clean_var:
         return ""
     if "\n" in value:
         escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
         return f"export {clean_var}=$'{escaped}'"
-    return f"export {clean_var}={shlex.quote(value)}"
+    escaped_dq = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("`", "\\`")
+    )
+    return f'export {clean_var}="{escaped_dq}"'
 
 
 def render_command_placeholders(

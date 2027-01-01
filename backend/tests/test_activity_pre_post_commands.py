@@ -119,7 +119,10 @@ def test_format_account_refs_and_ansi_export() -> None:
     at_val = format_account_refs_value(refs, fmt="at")
     assert at_val == "pcmgr:624663846@pcmgr:385344680"
     assert build_inject_export_line("antacny_wxid", at_val) == (
-        "export antacny_wxid=pcmgr:624663846@pcmgr:385344680"
+        'export antacny_wxid="pcmgr:624663846@pcmgr:385344680"'
+    )
+    assert build_inject_export_line("nfsqsxs_wxid", "pcmgr:385344680") == (
+        'export nfsqsxs_wxid="pcmgr:385344680"'
     )
     assert format_account_refs_value(refs, fmt="comma") == "pcmgr:624663846,pcmgr:385344680"
     assert format_account_refs_value(refs, fmt="lines") == "pcmgr:624663846\npcmgr:385344680"
@@ -133,7 +136,7 @@ def test_write_config_sh_export_exact_multiline_and_clear() -> None:
         comment="小米社区",
     )
     assert changed is True
-    assert "export YYB_SERVER=yyb-go:8000@pcmgr:625244697" in content
+    assert 'export YYB_SERVER="yyb-go:8000@pcmgr:625244697"' in content
 
     content, changed = write_config_sh_export_exact(
         content,
