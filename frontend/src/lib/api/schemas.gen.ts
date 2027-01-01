@@ -453,6 +453,51 @@ export const ActivityResultImportRequestSchema = {
     title: 'ActivityResultImportRequest'
 } as const;
 
+export const ActivityRunTaskResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        run_id: {
+            type: 'integer',
+            title: 'Run Id'
+        },
+        status: {
+            type: 'string',
+            title: 'Status'
+        },
+        panel_kind: {
+            type: 'string',
+            title: 'Panel Kind'
+        },
+        panel_task_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Panel Task Id'
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        effective_pre_masked: {
+            type: 'string',
+            title: 'Effective Pre Masked',
+            default: ''
+        }
+    },
+    type: 'object',
+    required: ['run_id', 'status', 'panel_kind', 'message'],
+    title: 'ActivityRunTaskResponse'
+} as const;
+
 export const AdminActivityBulkStatusRequestSchema = {
     properties: {
         activity_ids: {

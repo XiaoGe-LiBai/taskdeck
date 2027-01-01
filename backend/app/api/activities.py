@@ -219,8 +219,14 @@ def _resolve_ql_sync_target(
         ql_id = project.ql_endpoint_id
         raw_mode = getattr(project, "ql_sync_mode", "config")
         if raw_mode == "task":
-            # Task mode does not write config.sh or /open/envs directly
-            return None, "task", env_name, "", project.name
+            # Task mode writes native task_before / task_after on QingLong or Daidai
+            return (
+                int(ql_id) if ql_id is not None else None,
+                "task",
+                env_name,
+                "",
+                project.name,
+            )
         sync_mode = "env" if raw_mode == "env" else "config"
 
     if ql_id is None:
@@ -519,39 +525,64 @@ def _record_panel_sync_log(activity_id: int, channel: str, message: str, ok: boo
         )
 
 
+import weakref
+
+_task_sync_locks: weakref.WeakValueDictionary[tuple[int, str, int], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _get_task_sync_lock(target_kind: str, endpoint_id: int) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    key = (id(loop), target_kind, endpoint_id)
+    lock = _task_sync_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _task_sync_locks[key] = lock
+    return lock
+
+
 def _match_panel_task(
     tasks: list[dict[str, Any]],
     task_command: str,
 ) -> dict[str, Any] | None:
-    """Match a QingLong cron or Daidai task by exact command (ignoring wrappers) or script basename."""
+    """Match a QingLong cron or Daidai task strictly:
+    1) Exact command match (ignoring legacy wrapper)
+    2) Exact script path token match
+    3) Unique basename match (ONLY when exactly 1 task matches the exact script filename)
+    """
+    import posixpath
+
     needle = (task_command or "").strip()
     if not needle:
         return None
     needle_lower = needle.lower()
+    needle_tokens = needle.split()
+    needle_script = needle_tokens[-1].strip().strip("'\"").lower() if needle_tokens else ""
+    needle_base = posixpath.basename(needle_script) if needle_script else ""
 
-    # Extract script filename token if present (e.g. `xiaomi.py`, `lxxf.js`)
-    import posixpath
-
-    last_token = needle.split()[-1].strip().strip("'\"")
-    basename = posixpath.basename(last_token).lower() if last_token else ""
-
-    exact_match: dict[str, Any] | None = None
-    substr_match: dict[str, Any] | None = None
-    base_match: dict[str, Any] | None = None
+    path_matches: list[dict[str, Any]] = []
+    base_matches: list[dict[str, Any]] = []
 
     for row in tasks:
         raw_cmd = str(row.get("command") or "")
         clean_cmd = qinglong_async.strip_wrapped_cron_command(raw_cmd).strip()
         clean_lower = clean_cmd.lower()
         if clean_lower == needle_lower:
-            exact_match = row
-            break
-        if needle_lower in clean_lower and substr_match is None:
-            substr_match = row
-        if basename and len(basename) >= 4 and basename in clean_lower and base_match is None:
-            base_match = row
+            return row
+        cmd_tokens = clean_cmd.split()
+        cmd_script = cmd_tokens[-1].strip().strip("'\"").lower() if cmd_tokens else ""
+        if needle_script and cmd_script == needle_script:
+            path_matches.append(row)
+        elif needle_base and len(needle_base) >= 4 and cmd_script:
+            if posixpath.basename(cmd_script) == needle_base:
+                base_matches.append(row)
 
-    return exact_match or substr_match or base_match
+    if len(path_matches) == 1:
+        return path_matches[0]
+    if len(base_matches) == 1:
+        return base_matches[0]
+    return None
 
 
 def _mask_command_for_log(cmd: str) -> str:
@@ -633,10 +664,56 @@ def _load_project_sync_plan(project_id: int) -> dict[str, Any]:
             "comment": project.name,
             "project_key": project.project_key,
             "task_command": task_command,
+            "task_env_overrides": (getattr(project, "task_env_overrides", "") or "").strip(),
             "pre_run_command": (getattr(project, "pre_run_command", "") or "").strip(),
             "post_run_command": (getattr(project, "post_run_command", "") or "").strip(),
             "pre_run_fail_abort": bool(getattr(project, "pre_run_fail_abort", True)),
         }
+
+
+def _build_task_mode_pre_post(plan: dict[str, Any]) -> tuple[str, str]:
+    """Build effective (task_before, task_after) for task mode without leaking protected globals."""
+    import shlex
+
+    var_name = str(plan.get("var_name") or "").strip()
+    exact_value = str(plan.get("exact_value") or "")
+    ql_id = plan.get("ql_endpoint_id")
+    ctx = {
+        "project_key": plan.get("project_key") or "",
+        "env_name": var_name,
+        "yyb_account_ref": (plan.get("refs") or [""])[0],
+        "yyb_server_lines": plan.get("yyb_server_lines") or "",
+        "endpoint_url": plan.get("endpoint_url") or "",
+        "ql_endpoint_id": ql_id,
+    }
+    pre_parts: list[str] = []
+    if var_name and not qinglong_async.is_protected_task_var(var_name):
+        if exact_value:
+            pre_parts.append(qinglong_async.build_inject_export_line(var_name, exact_value))
+        else:
+            # Explicitly shadow global var with empty string when 0 accounts are enrolled
+            pre_parts.append(f"export {var_name}=''")
+
+    raw_overrides = str(plan.get("task_env_overrides") or "").strip()
+    if raw_overrides:
+        rendered_overrides = qinglong_async.render_command_placeholders(raw_overrides, **ctx).strip()
+        for k, v in qinglong_async.parse_task_env_overrides(rendered_overrides, skip_protected=True):
+            if k == var_name:
+                continue
+            pre_parts.append(f"export {k}={shlex.quote(v)}")
+
+    custom_pre = str(plan.get("pre_run_command") or "").strip()
+    if custom_pre:
+        pre_parts.append(qinglong_async.render_command_placeholders(custom_pre, **ctx).strip())
+
+    effective_pre = "\n".join(p for p in pre_parts if p).strip()
+    custom_post = str(plan.get("post_run_command") or "").strip()
+    effective_post = (
+        qinglong_async.render_command_placeholders(custom_post, **ctx).strip()
+        if custom_post
+        else ""
+    )
+    return effective_pre, effective_post
 
 
 async def _sync_project_aggregated_to_ql(
@@ -662,105 +739,85 @@ async def _sync_project_aggregated_to_ql(
             await run_in_threadpool(_record_panel_sync_log, project_id, target_kind, f"[task 同步] {msg}", False)
             return False, msg
 
-        ctx = {
-            "project_key": plan.get("project_key") or "",
-            "env_name": var_name,
-            "yyb_account_ref": (plan.get("refs") or [""])[0],
-            "yyb_server_lines": plan.get("yyb_server_lines") or "",
-            "endpoint_url": plan.get("endpoint_url") or "",
-            "ql_endpoint_id": ql_id,
-        }
-        pre_parts: list[str] = []
-        if var_name and exact_value:
-            pre_parts.append(qinglong_async.build_inject_export_line(var_name, exact_value))
-        custom_pre = str(plan.get("pre_run_command") or "").strip()
-        if custom_pre:
-            pre_parts.append(qinglong_async.render_command_placeholders(custom_pre, **ctx).strip())
-        effective_pre = "\n".join(p for p in pre_parts if p).strip()
-
-        custom_post = str(plan.get("post_run_command") or "").strip()
-        effective_post = (
-            qinglong_async.render_command_placeholders(custom_post, **ctx).strip()
-            if custom_post
-            else ""
-        )
+        effective_pre, effective_post = _build_task_mode_pre_post(plan)
         fail_abort = bool(plan.get("pre_run_fail_abort", True))
         masked_pre = _mask_command_for_log(effective_pre.replace("\n", " ; ")) if effective_pre else "(清空)"
 
-        if target_kind == "daidai":
+        async with _get_task_sync_lock(target_kind, int(ql_id)):
+            if target_kind == "daidai":
+                try:
+                    tasks = await daidai_async.list_tasks(ql_id, client=client)
+                except daidai_async.DaidaiError as exc:
+                    hint = (
+                        "（请在呆呆面板 Open API 应用中勾选 tasks 权限）"
+                        if exc.status_code == 403
+                        else ""
+                    )
+                    msg = f"读取呆呆面板任务失败：{exc.message}{hint}"
+                    await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+                    return False, msg
+
+                matched = _match_panel_task(tasks, task_command)
+                if not matched:
+                    msg = f"在呆呆面板未找到唯一匹配任务：{task_command}"
+                    await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+                    return False, msg
+
+                try:
+                    await daidai_async.apply_task_command_isolation(
+                        ql_id,
+                        matched,
+                        task_before=effective_pre or None,
+                        task_after=effective_post or None,
+                        client=client,
+                    )
+                    t_name = str(matched.get("name") or matched.get("id"))
+                    msg = f"已直接写入呆呆面板任务「{t_name}」(#{matched.get('id')}) task_before：{masked_pre}"
+                    await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", True)
+                    return True, msg
+                except daidai_async.DaidaiError as exc:
+                    msg = f"写入呆呆面板任务失败：{exc.message}"
+                    await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+                    return False, msg
+
+            # QingLong direct task write (uses native task_before/task_after if supported, else same-shell wrapper)
             try:
-                tasks = await daidai_async.list_tasks(ql_id, client=client)
-            except daidai_async.DaidaiError as exc:
-                hint = (
-                    "（请在呆呆面板 Open API 应用中勾选 tasks 权限）"
-                    if exc.status_code == 403
-                    else ""
-                )
-                msg = f"读取呆呆面板任务失败：{exc.message}{hint}"
-                await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+                crons = await qinglong_async.list_crons(ql_id, client=client)
+            except qinglong_async.QingLongError as exc:
+                msg = f"读取青龙任务列表失败：{exc.message}"
+                await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
                 return False, msg
 
-            matched = _match_panel_task(tasks, task_command)
+            matched = _match_panel_task(crons, task_command)
             if not matched:
-                msg = f"在呆呆面板未找到匹配任务：{task_command}"
-                await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+                msg = f"在青龙面板未找到唯一匹配任务：{task_command}"
+                await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
                 return False, msg
 
             try:
-                await daidai_async.apply_task_command_isolation(
+                await qinglong_async.apply_cron_command_isolation(
                     ql_id,
                     matched,
-                    task_before=effective_pre or None,
-                    task_after=effective_post or None,
+                    pre_run_command=effective_pre or None,
+                    post_run_command=effective_post or None,
+                    pre_run_fail_abort=fail_abort,
                     client=client,
                 )
-                t_name = str(matched.get("name") or matched.get("id"))
-                msg = f"已直接写入呆呆面板任务「{t_name}」(#{matched.get('id')}) task_before：{masked_pre}"
-                await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", True)
+                mode_note = (
+                    "task_before/task_after"
+                    if ("task_before" in matched or "task_after" in matched)
+                    else "pre_command/post_command"
+                    if ("pre_command" in matched or "post_command" in matched)
+                    else "同 shell 命令包装"
+                )
+                c_name = str(matched.get("name") or matched.get("id"))
+                msg = f"已直接写入青龙任务「{c_name}」(#{matched.get('id')}) [{mode_note}]：{masked_pre}"
+                await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", True)
                 return True, msg
-            except daidai_async.DaidaiError as exc:
-                msg = f"写入呆呆面板任务失败：{exc.message}"
-                await run_in_threadpool(_record_panel_sync_log, project_id, "daidai", f"[呆呆 task 同步] {msg}", False)
+            except qinglong_async.QingLongError as exc:
+                msg = f"写入青龙任务失败：{exc.message}"
+                await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
                 return False, msg
-
-        # QingLong direct task write (uses native pre_command/post_command if supported, else same-shell wrapper)
-        try:
-            crons = await qinglong_async.list_crons(ql_id, client=client)
-        except qinglong_async.QingLongError as exc:
-            msg = f"读取青龙任务列表失败：{exc.message}"
-            await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
-            return False, msg
-
-        matched = _match_panel_task(crons, task_command)
-        if not matched:
-            msg = f"在青龙面板未找到匹配任务：{task_command}"
-            await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
-            return False, msg
-
-        try:
-            await qinglong_async.apply_cron_command_isolation(
-                ql_id,
-                matched,
-                pre_run_command=effective_pre or None,
-                post_run_command=effective_post or None,
-                pre_run_fail_abort=fail_abort,
-                client=client,
-            )
-            mode_note = (
-                "task_before/task_after"
-                if ("task_before" in matched or "task_after" in matched)
-                else "pre_command/post_command"
-                if ("pre_command" in matched or "post_command" in matched)
-                else "同 shell 命令包装"
-            )
-            c_name = str(matched.get("name") or matched.get("id"))
-            msg = f"已直接写入青龙任务「{c_name}」(#{matched.get('id')}) [{mode_note}]：{masked_pre}"
-            await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", True)
-            return True, msg
-        except qinglong_async.QingLongError as exc:
-            msg = f"写入青龙任务失败：{exc.message}"
-            await run_in_threadpool(_record_panel_sync_log, project_id, "qinglong", f"[青龙 task 同步] {msg}", False)
-            return False, msg
 
     if target_kind == "daidai":
         ok, sync_msg = await daidai_async.sync_env_exact(

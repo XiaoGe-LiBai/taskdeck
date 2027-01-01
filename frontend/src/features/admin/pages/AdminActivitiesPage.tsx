@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { AdminActivityItem } from '@/lib/api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Check, ChevronDown, ChevronRight, Copy, Edit3, Plus, Search, Star, Trash2, Users } from 'lucide-react'
+import { Activity, Check, ChevronDown, ChevronRight, Copy, Edit3, Play, Plus, Search, Star, Trash2, Users } from 'lucide-react'
 import {
   adminBulkUpdateActivityStatus,
   adminCreateActivity,
@@ -9,6 +9,7 @@ import {
   adminListActivities,
   adminListActivityEnrollments,
   adminListEndpoints,
+  adminRunActivityTask,
   adminUpdateActivity,
 } from '@/lib/api/sdk.gen'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
@@ -530,6 +531,18 @@ function AdminActivitiesContent() {
     },
   })
 
+  const runTaskMutation = useMutation({
+    mutationFn: async (activityId: number) =>
+      unwrapOrThrow(await adminRunActivityTask({ path: { activity_id: activityId } })),
+    onSuccess: (res) => {
+      push(res.message, res.ok ? 'sage' : 'rose')
+      void qc.invalidateQueries({ queryKey: ['admin-runs'] })
+    },
+    onError: (err: unknown) => {
+      push(extractApiError(err), 'rose')
+    },
+  })
+
   const endpointMap = new Map(endpoints.map((ep) => [ep.id, ep]))
 
   const validateStep = (s: number): string | null => {
@@ -810,8 +823,21 @@ function AdminActivitiesContent() {
                           <td className="w-[100px] min-w-[100px] px-3 py-2.5 whitespace-nowrap">
                             <StatusBadge status={item.status} />
                           </td>
-                          <td className="w-[220px] min-w-[220px] px-3 py-2.5 whitespace-nowrap">
-                            <div className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+                          <td className="w-[260px] min-w-[260px] px-3 py-2.5 whitespace-nowrap">
+                            <div className="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
+                              {item.ql_sync_mode === 'task' && item.ql_endpoint_id && (
+                                <PillButton
+                                  size="sm"
+                                  variant="secondary"
+                                  className="shrink-0 whitespace-nowrap px-2.5"
+                                  disabled={runTaskMutation.isPending}
+                                  onClick={() => runTaskMutation.mutate(item.id)}
+                                  title="同步最新已选账号到面板前置脚本并立即触发运行一次"
+                                >
+                                  <Play className="size-3" />
+                                  运行
+                                </PillButton>
+                              )}
                               <PillButton
                                 size="sm"
                                 variant="secondary"

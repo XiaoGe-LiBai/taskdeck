@@ -31,8 +31,21 @@ _TOKEN_REFRESH_MARGIN = 120
 _ep_locks: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
     weakref.WeakValueDictionary()
 )
+_token_locks: weakref.WeakValueDictionary[tuple[int, int], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
 _openapi_tokens: dict[int, tuple[str, float]] = {}
 _web_tokens: dict[int, tuple[str, float]] = {}
+
+
+def _get_token_lock(endpoint_id: int) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    key = (id(loop), endpoint_id)
+    lock = _token_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _token_locks[key] = lock
+    return lock
 
 
 class DaidaiError(RuntimeError):
@@ -144,8 +157,15 @@ async def _load_creds(endpoint_id: int | None = None) -> _DaidaiCreds:
             )
         if ep is None:
             return None, "DAIDAI_STANDBY", "呆呆面板节点尚未配置"
-        if not ep.enabled:
+        if not ep.enabled or ep.status == "disabled":
             return None, "DAIDAI_DISABLED", f"呆呆面板节点「{ep.name}」已停用"
+        clean_url = (ep.base_url or "").strip()
+        if not clean_url:
+            return None, "DAIDAI_STANDBY", f"呆呆面板节点「{ep.name}」未配置地址"
+        try:
+            validate_endpoint_url(clean_url)
+        except ValueError as exc:
+            return None, "DAIDAI_URL_INVALID", f"呆呆面板节点地址不合法：{exc}"
         fields, mismatched = decrypt_endpoint_fields(
             {
                 "client_id": ep.client_id_enc,
@@ -212,24 +232,30 @@ async def _get_token(
             cached = _openapi_tokens.get(creds.id)
             if cached and cached[1] > now:
                 return cached[0]
-        try:
-            resp = await client.post(
-                f"{api}/open-api/token",
-                json={"app_key": creds.client_id, "app_secret": creds.client_secret},
-            )
-        except httpx.HTTPError as exc:
-            raise DaidaiError(f"连接呆呆面板失败：{exc}", code="DAIDAI_CONNECT_ERROR") from exc
-        body = _safe_json(resp)
-        if resp.status_code >= 400:
-            msg = str(body.get("error") or body.get("message") or f"HTTP {resp.status_code}")
-            raise DaidaiError(f"呆呆面板 Open API 鉴权失败：{msg}", code="DAIDAI_AUTH_FAILED", status_code=401)
-        data = body.get("data") if isinstance(body.get("data"), dict) else body
-        token = str(data.get("access_token") or "").strip()
-        if not token:
-            raise DaidaiError("呆呆面板 Open API 未返回 access_token", code="DAIDAI_AUTH_FAILED", status_code=401)
-        ttl = int(data.get("expires_in") or _DEFAULT_TOKEN_TTL)
-        _openapi_tokens[creds.id] = (token, now + max(60, ttl - _TOKEN_REFRESH_MARGIN))
-        return token
+        async with _get_token_lock(creds.id):
+            now = time.monotonic()
+            if not force_refresh:
+                cached = _openapi_tokens.get(creds.id)
+                if cached and cached[1] > now:
+                    return cached[0]
+            try:
+                resp = await client.post(
+                    f"{api}/open-api/token",
+                    json={"app_key": creds.client_id, "app_secret": creds.client_secret},
+                )
+            except httpx.HTTPError as exc:
+                raise DaidaiError(f"连接呆呆面板失败：{exc}", code="DAIDAI_CONNECT_ERROR") from exc
+            body = _safe_json(resp)
+            if resp.status_code >= 400:
+                msg = str(body.get("error") or body.get("message") or f"HTTP {resp.status_code}")
+                raise DaidaiError(f"呆呆面板 Open API 鉴权失败：{msg}", code="DAIDAI_AUTH_FAILED", status_code=401)
+            data = body.get("data") if isinstance(body.get("data"), dict) else body
+            token = str(data.get("access_token") or "").strip()
+            if not token:
+                raise DaidaiError("呆呆面板 Open API 未返回 access_token", code="DAIDAI_AUTH_FAILED", status_code=401)
+            ttl = int(data.get("expires_in") or _DEFAULT_TOKEN_TTL)
+            _openapi_tokens[creds.id] = (token, now + max(60, ttl - _TOKEN_REFRESH_MARGIN))
+            return token
 
     # 3) Web login fallback
     if creds.username and creds.password:
@@ -568,3 +594,18 @@ async def apply_task_command_isolation(
     lock = get_endpoint_lock(int(endpoint_id or 0))
     async with lock:
         return await update_task(endpoint_id, int(tid), payload, client=client)
+
+
+async def run_task(
+    endpoint_id: int | None,
+    task_id: int,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Trigger a Daidai Panel task immediately via POST /api/tasks/{id}/run."""
+    creds = await _load_creds(endpoint_id)
+    _, body = await _authed_request(
+        creds, "POST", f"/tasks/{int(task_id)}/run", client=client
+    )
+    data = body.get("data")
+    return dict(data) if isinstance(data, dict) else dict(body)

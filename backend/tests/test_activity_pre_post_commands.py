@@ -41,22 +41,22 @@ def test_render_command_placeholders_and_shell_wrapper() -> None:
 
     wrapped = build_wrapped_cron_command(
         "task scripts/anta.js",
-        task_env_overrides="YYB_API_KEY=pcmgr:624663846\n# comment\nYYB_SERVER=yyb-go:8000@pcmgr:624663846",
+        task_env_overrides="CUSTOM_API_KEY=pcmgr:624663846\n# comment\nYYB_SERVER=yyb-go:8000@pcmgr:624663846",
         pre_run_command="export EXTRA_VAR=1",
         post_run_command="echo post",
         pre_run_fail_abort=True,
     )
     assert "# taskdeck:isolated:start" in wrapped
-    assert "export YYB_API_KEY=pcmgr:624663846" in wrapped
+    assert "export CUSTOM_API_KEY=pcmgr:624663846" in wrapped
     assert "if ! {" in wrapped
     assert "if ! (" not in wrapped
     assert "task scripts/anta.js" in wrapped
     assert "echo post" in wrapped
     assert 'exit "$__td_rc"' in wrapped
 
-    masked = mask_env_overrides_for_log(parse_task_env_overrides("YYB_API_KEY=pcmgr:624663846\nYYB_SERVER=yyb-go:8000"))
-    assert masked["YYB_API_KEY"] != "pcmgr:624663846"
-    assert "***" in masked["YYB_API_KEY"]
+    masked = mask_env_overrides_for_log(parse_task_env_overrides("CUSTOM_API_KEY=pcmgr:624663846\nYYB_SERVER=yyb-go:8000"))
+    assert masked["CUSTOM_API_KEY"] != "pcmgr:624663846"
+    assert "***" in masked["CUSTOM_API_KEY"]
     assert masked["YYB_SERVER"] == "yyb-go:8000"
 
     # Idempotent re-wrap does not double-wrap
@@ -196,7 +196,7 @@ def test_admin_activity_pre_post_commands_crud(client: TestClient) -> None:
             "ql_endpoint_id": ql_ep_id,
             "ql_sync_mode": "task",
             "env_name": "task lcmovie_YYB-GO-Script-i_main/wx-script/lxxf.py",
-            "task_env_overrides": "YYB_API_KEY={yyb_account_ref}",
+            "task_env_overrides": "CUSTOM_RUN_TAG={yyb_account_ref}",
             "pre_run_command": "echo pre {project_key}",
             "post_run_command": "echo post {yyb_account_ref}",
             "pre_run_fail_abort": True,
@@ -205,7 +205,7 @@ def test_admin_activity_pre_post_commands_crud(client: TestClient) -> None:
     assert created.status_code == 201, created.text
     data = created.json()
     assert data["ql_sync_mode"] == "task"
-    assert data["task_env_overrides"] == "YYB_API_KEY={yyb_account_ref}"
+    assert data["task_env_overrides"] == "CUSTOM_RUN_TAG={yyb_account_ref}"
     assert data["pre_run_command"] == "echo pre {project_key}"
     assert data["post_run_command"] == "echo post {yyb_account_ref}"
     assert data["pre_run_fail_abort"] is True

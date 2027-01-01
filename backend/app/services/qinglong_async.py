@@ -1269,7 +1269,38 @@ def strip_wrapped_cron_command(command: str) -> str:
     return command.strip()
 
 
-def parse_task_env_overrides(raw: str | None) -> list[tuple[str, str]]:
+PROTECTED_TASK_VAR_NAMES: frozenset[str] = frozenset(
+    {
+        "YYB_API_KEY",
+        "YYB_PROTOCOL_TOKEN",
+        "TTOCR_APPKEY",
+        "MI_COMMUNITY_NOTIFY",
+    }
+)
+
+
+def is_protected_task_var(name: str | None) -> bool:
+    """Return True if variable name is a protected global secret or Daidai reserved var."""
+    upper = (name or "").strip().upper()
+    if not upper:
+        return False
+    return upper in PROTECTED_TASK_VAR_NAMES or upper.startswith("DAIDAI_")
+
+
+def find_protected_task_env_vars(raw: str | None) -> list[str]:
+    """Return any protected variable names found in multiline KEY=VALUE task_env_overrides."""
+    found: list[str] = []
+    for key, _ in parse_task_env_overrides(raw, skip_protected=False):
+        if is_protected_task_var(key) and key not in found:
+            found.append(key)
+    return found
+
+
+def parse_task_env_overrides(
+    raw: str | None,
+    *,
+    skip_protected: bool = True,
+) -> list[tuple[str, str]]:
     """Parse multiline KEY=VALUE pairs safely for per-task environment overrides."""
     import re
 
@@ -1291,6 +1322,8 @@ def parse_task_env_overrides(raw: str | None) -> list[tuple[str, str]]:
         if (len(val) >= 2) and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
             val = val[1:-1]
         if key_re.match(key):
+            if skip_protected and is_protected_task_var(key):
+                continue
             pairs.append((key, val))
     return pairs
 
@@ -1478,4 +1511,6 @@ async def apply_cron_command_isolation(
             pre_run_fail_abort=pre_run_fail_abort,
         )
 
-    return await update_cron(endpoint_id, updated_row, client=client)
+    lock = get_config_lock(int(endpoint_id or 0))
+    async with lock:
+        return await update_cron(endpoint_id, updated_row, client=client)

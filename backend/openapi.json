@@ -3017,6 +3017,49 @@
         }
       }
     },
+    "/api/admin/activities/{activity_id}/run-task": {
+      "post": {
+        "tags": [
+          "admin-activities"
+        ],
+        "summary": "Run Activity Task",
+        "description": "Sync latest enrolled accounts into panel task_before and trigger the task once, recording TaskRun + SSE.",
+        "operationId": "adminRunActivityTask",
+        "parameters": [
+          {
+            "name": "activity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Activity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityRunTaskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/activities/{activity_id}/results": {
       "post": {
         "tags": [
@@ -4603,6 +4646,55 @@
           "items"
         ],
         "title": "ActivityResultImportRequest"
+      },
+      "ActivityRunTaskResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "panel_kind": {
+            "type": "string",
+            "title": "Panel Kind"
+          },
+          "panel_task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panel Task Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "effective_pre_masked": {
+            "type": "string",
+            "title": "Effective Pre Masked",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "status",
+          "panel_kind",
+          "message"
+        ],
+        "title": "ActivityRunTaskResponse"
       },
       "AdminActivityBulkStatusRequest": {
         "properties": {

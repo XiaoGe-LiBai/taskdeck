@@ -306,6 +306,40 @@ export type ActivityResultImportRequest = {
 };
 
 /**
+ * ActivityRunTaskResponse
+ */
+export type ActivityRunTaskResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Run Id
+     */
+    run_id: number;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Panel Kind
+     */
+    panel_kind: string;
+    /**
+     * Panel Task Id
+     */
+    panel_task_id?: number | null;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Effective Pre Masked
+     */
+    effective_pre_masked?: string;
+};
+
+/**
  * AdminActivityBulkStatusRequest
  */
 export type AdminActivityBulkStatusRequest = {
@@ -5890,6 +5924,36 @@ export type AdminSyncActivityTaskResponses = {
 };
 
 export type AdminSyncActivityTaskResponse = AdminSyncActivityTaskResponses[keyof AdminSyncActivityTaskResponses];
+
+export type AdminRunActivityTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Activity Id
+         */
+        activity_id: number;
+    };
+    query?: never;
+    url: '/api/admin/activities/{activity_id}/run-task';
+};
+
+export type AdminRunActivityTaskErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminRunActivityTaskError = AdminRunActivityTaskErrors[keyof AdminRunActivityTaskErrors];
+
+export type AdminRunActivityTaskResponses = {
+    /**
+     * Successful Response
+     */
+    200: ActivityRunTaskResponse;
+};
+
+export type AdminRunActivityTaskResponse = AdminRunActivityTaskResponses[keyof AdminRunActivityTaskResponses];
 
 export type AdminImportActivityResultsData = {
     body: ActivityResultImportRequest;

@@ -11,12 +11,30 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field
 
-from app.api.activities import _sync_project_aggregated_to_ql, get_live_enrolled_counts
+from app.api.activities import (
+    _build_task_mode_pre_post,
+    _get_task_sync_lock,
+    _load_project_sync_plan,
+    _mask_command_for_log,
+    _match_panel_task,
+    _sync_project_aggregated_to_ql,
+    get_live_enrolled_counts,
+)
 from app.api.notifications import push_notification
-from app.core.db import atomic_write_tx, get_db, utc_iso
+from app.core import db as core_db
+from app.core.db import atomic_write_tx, get_db, run_in_db, utc_iso
 from app.core.errors import AppError
+from app.core.redact import redact_text
 from app.deps import require_admin
-from app.models import ActivityResult, Project, ProjectEnrollment, ServiceEndpoint, User, UserBoundAccount
+from app.models import (
+    ActivityResult,
+    Project,
+    ProjectEnrollment,
+    ServiceEndpoint,
+    TaskRun,
+    User,
+    UserBoundAccount,
+)
 from app.schemas.admin import (
     AdminActivityBulkStatusRequest,
     AdminActivityCreateRequest,
@@ -27,6 +45,8 @@ from app.schemas.admin import (
     AdminActivityUpdateRequest,
 )
 from app.schemas.common import ActionMessageResponse
+from app.services import daidai_async, qinglong_async
+from app.services.events import event_bus
 from app.services.ledger import credit_points, write_audit_log
 
 router = APIRouter(tags=["admin-activities"])
@@ -43,7 +63,27 @@ def _normalize_task_inject_var(raw: str | None) -> str:
             "INVALID_INJECT_VAR_NAME",
             "账号注入变量名须为合法标识符（字母/数字/下划线，且不能以数字开头，区分大小写）",
         )
+    if qinglong_async.is_protected_task_var(val):
+        raise AppError(
+            400,
+            "PROTECTED_VAR_NAME",
+            f"变量 {val} 为全局密钥或面板保留变量（YYB_API_KEY / YYB_PROTOCOL_TOKEN / TTOCR_APPKEY / MI_COMMUNITY_NOTIFY / DAIDAI_*），禁止按任务覆盖",
+        )
     return val
+
+
+def _validate_task_env_overrides(raw: str | None) -> str | None:
+    cleaned = (raw or "").strip() or None
+    if not cleaned:
+        return None
+    bad = qinglong_async.find_protected_task_env_vars(cleaned)
+    if bad:
+        raise AppError(
+            400,
+            "PROTECTED_VAR_NAME",
+            f"附加环境变量包含受保护的全局/保留变量（{', '.join(bad)}），禁止按任务覆盖",
+        )
+    return cleaned
 
 
 def _normalize_mini_program_link(raw: str | None) -> str | None:
@@ -169,7 +209,7 @@ def create_activity(
             inject_var_name=_normalize_task_inject_var(payload.inject_var_name) if is_task_mode else "",
             inject_format=payload.inject_format if is_task_mode else "at",
             inject_server_prefix=(payload.inject_server_prefix or "").strip() if is_task_mode else "",
-            task_env_overrides=((payload.task_env_overrides or "").strip() or None) if is_task_mode else None,
+            task_env_overrides=_validate_task_env_overrides(payload.task_env_overrides) if is_task_mode else None,
             pre_run_command=((payload.pre_run_command or "").strip() or None) if is_task_mode else None,
             post_run_command=((payload.post_run_command or "").strip() or None) if is_task_mode else None,
             pre_run_fail_abort=bool(payload.pre_run_fail_abort) if is_task_mode else True,
@@ -415,7 +455,7 @@ def update_activity(
             if payload.inject_server_prefix is not None:
                 row.inject_server_prefix = payload.inject_server_prefix.strip()
             if "task_env_overrides" in payload.model_fields_set:
-                row.task_env_overrides = (payload.task_env_overrides or "").strip() or None
+                row.task_env_overrides = _validate_task_env_overrides(payload.task_env_overrides)
             if "pre_run_command" in payload.model_fields_set:
                 row.pre_run_command = (payload.pre_run_command or "").strip() or None
             if "post_run_command" in payload.model_fields_set:
@@ -549,6 +589,192 @@ async def sync_activity_task(
     http_client = getattr(request.app.state, "http_client", None)
     ok, msg = await _sync_project_aggregated_to_ql(activity_id, client=http_client)
     return ActionMessageResponse(ok=ok, message=msg)
+
+
+class ActivityRunTaskResponse(BaseModel):
+    ok: bool = True
+    run_id: int
+    status: str
+    panel_kind: str
+    panel_task_id: int | None = None
+    message: str
+    effective_pre_masked: str = ""
+
+
+@router.post(
+    "/activities/{activity_id}/run-task",
+    response_model=ActivityRunTaskResponse,
+    operation_id="adminRunActivityTask",
+)
+async def run_activity_task(
+    activity_id: int,
+    request: Request,
+    admin: User = Depends(require_admin),
+) -> ActivityRunTaskResponse:
+    """Sync latest enrolled accounts into panel task_before and trigger the task once, recording TaskRun + SSE."""
+    import time
+    from starlette.concurrency import run_in_threadpool
+
+    http_client = getattr(request.app.state, "http_client", None)
+    plan = await run_in_threadpool(_load_project_sync_plan, activity_id)
+    ql_id = plan.get("ql_endpoint_id")
+    sync_mode = str(plan.get("sync_mode") or "config")
+    target_kind = str(plan.get("target_kind") or "qinglong")
+    project_key = str(plan.get("project_key") or f"project_{activity_id}")
+    task_command = str(plan.get("task_command") or "").strip()
+
+    if ql_id is None or sync_mode != "task" or not task_command:
+        raise AppError(
+            400,
+            "ACTIVITY_NOT_TASK_MODE",
+            "仅已配置目标面板与任务命令口令的 task 模式活动支持直接触发运行",
+        )
+
+    effective_pre, effective_post = _build_task_mode_pre_post(plan)
+    masked_pre = _mask_command_for_log(redact_text(effective_pre.replace("\n", " ; "))) if effective_pre else ""
+    job_key = f"activity:{project_key}"
+    t0 = time.monotonic()
+
+    def _create_run(db: Session) -> int:
+        with atomic_write_tx(db):
+            # Prevent overlapping manual triggers for the same activity
+            running = db.scalar(
+                select(TaskRun.id).where(
+                    TaskRun.job_key == job_key,
+                    TaskRun.status == "running",
+                )
+            )
+            if running is not None:
+                raise AppError(409, "ACTIVITY_TASK_RUNNING", "该活动任务正在运行中，请稍后再试")
+            tr = TaskRun(
+                job_id=None,
+                job_key=job_key,
+                endpoint_id=int(ql_id),
+                trigger_type="manual",
+                triggered_by=admin.email,
+                started_at=utc_iso(),
+                status="running",
+                error_summary="",
+                output_excerpt=f"准备同步并触发 {target_kind} 任务：{task_command}",
+            )
+            db.add(tr)
+            db.flush()
+            return int(tr.id)
+
+    run_id = await run_in_db(_create_run)
+    event_bus.publish_nowait(
+        "activities",
+        "activity_status",
+        {"project_id": activity_id, "project_key": project_key, "status": "running", "run_id": run_id},
+    )
+
+    panel_task_id: int | None = None
+    ok = False
+    status_final = "failed"
+    summary_msg = ""
+
+    try:
+        async with _get_task_sync_lock(target_kind, int(ql_id)):
+            if target_kind == "daidai":
+                tasks = await daidai_async.list_tasks(int(ql_id), client=http_client)
+                matched = _match_panel_task(tasks, task_command)
+                if not matched or matched.get("id") is None:
+                    raise AppError(404, "PANEL_TASK_NOT_FOUND", f"在呆呆面板未找到唯一匹配任务：{task_command}")
+                panel_task_id = int(matched["id"])
+                await daidai_async.apply_task_command_isolation(
+                    int(ql_id),
+                    matched,
+                    task_before=effective_pre or None,
+                    task_after=effective_post or None,
+                    client=http_client,
+                )
+                await daidai_async.run_task(int(ql_id), panel_task_id, client=http_client)
+                summary_msg = f"已同步 task_before 并触发呆呆任务 #{panel_task_id}（{len(plan.get('refs') or [])} 个已选账号）"
+            else:
+                crons = await qinglong_async.list_crons(int(ql_id), client=http_client)
+                matched = _match_panel_task(crons, task_command)
+                if not matched or matched.get("id") is None:
+                    raise AppError(404, "PANEL_TASK_NOT_FOUND", f"在青龙面板未找到唯一匹配任务：{task_command}")
+                panel_task_id = int(matched["id"])
+                await qinglong_async.apply_cron_command_isolation(
+                    int(ql_id),
+                    matched,
+                    pre_run_command=effective_pre or None,
+                    post_run_command=effective_post or None,
+                    pre_run_fail_abort=bool(plan.get("pre_run_fail_abort", True)),
+                    client=http_client,
+                )
+                await qinglong_async.run_crons(int(ql_id), [panel_task_id], client=http_client)
+                summary_msg = f"已同步 task_before 并触发青龙任务 #{panel_task_id}（{len(plan.get('refs') or [])} 个已选账号）"
+        ok = True
+        status_final = "success"
+    except (AppError, qinglong_async.QingLongError, daidai_async.DaidaiError) as exc:
+        summary_msg = redact_text(getattr(exc, "message", str(exc)))
+        status_final = "failed"
+    except Exception as exc:
+        summary_msg = redact_text(f"触发异常: {type(exc).__name__}")
+        status_final = "failed"
+
+    duration_ms = int((time.monotonic() - t0) * 1000)
+
+    def _finish_run(db: Session) -> None:
+        with atomic_write_tx(db):
+            tr = db.get(TaskRun, run_id)
+            if tr is not None:
+                tr.finished_at = utc_iso()
+                tr.duration_ms = duration_ms
+                tr.status = status_final
+                tr.error_summary = "" if ok else summary_msg[:500]
+                tr.output_excerpt = redact_text(
+                    f"{summary_msg}\ntask_before: {masked_pre}" if masked_pre else summary_msg
+                )[:2000]
+            write_audit_log(
+                db,
+                admin,
+                action="admin.activity.run_task",
+                target_type="project",
+                target_id=activity_id,
+                before_obj={"task_command": task_command, "panel_kind": target_kind},
+                after_obj={
+                    "ok": ok,
+                    "run_id": run_id,
+                    "panel_task_id": panel_task_id,
+                    "effective_pre_masked": masked_pre,
+                    "message": summary_msg,
+                },
+            )
+
+    await run_in_db(_finish_run)
+    event_bus.publish_nowait(
+        "activities",
+        "activity_status",
+        {
+            "project_id": activity_id,
+            "project_key": project_key,
+            "status": "completed" if ok else "enrolled",
+            "run_id": run_id,
+        },
+    )
+    event_bus.publish_nowait(
+        "runtime",
+        "task_run",
+        {
+            "run_id": run_id,
+            "job_key": job_key,
+            "status": status_final,
+            "duration_ms": duration_ms,
+            "summary": summary_msg,
+        },
+    )
+    return ActivityRunTaskResponse(
+        ok=ok,
+        run_id=run_id,
+        status=status_final,
+        panel_kind=target_kind,
+        panel_task_id=panel_task_id,
+        message=summary_msg,
+        effective_pre_masked=masked_pre,
+    )
 
 
 class ActivityResultImportItem(BaseModel):
