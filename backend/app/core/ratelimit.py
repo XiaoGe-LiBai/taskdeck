@@ -217,3 +217,38 @@ class CardRedeemRateLimiter(LoginRateLimiter):
 
 
 card_redeem_rate_limiter = CardRedeemRateLimiter()
+
+
+class SmtpTestRateLimiter:
+    """Sliding-window limiter for admin SMTP test emails: max 5 per 60s per (ip, admin)."""
+
+    def __init__(self, *, window_seconds: int = 60, max_requests: int = 5) -> None:
+        self.window_seconds = window_seconds
+        self.max_requests = max_requests
+        self._lock = threading.Lock()
+        self._hits: dict[tuple[str, str], deque[float]] = {}
+
+    def ensure_and_record(self, ip: str, actor: str) -> None:
+        key = (ip.strip() or "unknown", actor.strip().lower() or "admin")
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            hits = self._hits.setdefault(key, deque())
+            while hits and hits[0] <= cutoff:
+                hits.popleft()
+            if len(hits) >= self.max_requests:
+                retry_after = max(1, int(math.ceil(self.window_seconds - (now - hits[0]))))
+                raise AppError(
+                    status_code=429,
+                    code="SMTP_TEST_RATE_LIMITED",
+                    message=f"测试邮件发送过于频繁，请在 {retry_after} 秒后重试",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            hits.append(now)
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+smtp_test_rate_limiter = SmtpTestRateLimiter()

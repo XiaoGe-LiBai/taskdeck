@@ -163,6 +163,10 @@ export type ActivityItem = {
      */
     schedule_hint: string;
     /**
+     * Mini Program Link
+     */
+    mini_program_link?: string | null;
+    /**
      * Min Vip Level
      */
     min_vip_level: number;
@@ -404,6 +408,10 @@ export type AdminActivityCreateRequest = {
      */
     schedule_hint?: string;
     /**
+     * Mini Program Link
+     */
+    mini_program_link?: string | null;
+    /**
      * Min Vip Level
      */
     min_vip_level?: number;
@@ -598,6 +606,10 @@ export type AdminActivityItem = {
      */
     schedule_hint: string;
     /**
+     * Mini Program Link
+     */
+    mini_program_link?: string | null;
+    /**
      * Min Vip Level
      */
     min_vip_level: number;
@@ -729,6 +741,10 @@ export type AdminActivityUpdateRequest = {
      * Schedule Hint
      */
     schedule_hint?: string | null;
+    /**
+     * Mini Program Link
+     */
+    mini_program_link?: string | null;
     /**
      * Min Vip Level
      */
@@ -2770,6 +2786,14 @@ export type PublicAuthConfigResponse = {
      * Site Name
      */
     site_name?: string;
+    /**
+     * Register Bonus Enabled
+     */
+    register_bonus_enabled?: boolean;
+    /**
+     * Register Bonus Points
+     */
+    register_bonus_points?: number;
 };
 
 /**
@@ -3021,6 +3045,130 @@ export type SiteInfoResponse = {
     integrations: {
         [key: string]: string;
     };
+};
+
+/**
+ * SmtpConfigResponse
+ */
+export type SmtpConfigResponse = {
+    /**
+     * Enabled
+     */
+    enabled?: boolean;
+    /**
+     * Host
+     */
+    host?: string;
+    /**
+     * Port
+     */
+    port?: number;
+    /**
+     * Security
+     */
+    security?: 'ssl' | 'starttls' | 'none';
+    /**
+     * Username
+     */
+    username?: string;
+    /**
+     * Has Password
+     */
+    has_password?: boolean;
+    /**
+     * Password Mask
+     */
+    password_mask?: string;
+    /**
+     * Password Degraded
+     */
+    password_degraded?: boolean;
+    /**
+     * From Email
+     */
+    from_email?: string;
+    /**
+     * From Name
+     */
+    from_name?: string;
+    /**
+     * Source
+     */
+    source?: 'db' | 'env' | 'none';
+    /**
+     * Effective Configured
+     */
+    effective_configured?: boolean;
+};
+
+/**
+ * SmtpConfigUpdateRequest
+ */
+export type SmtpConfigUpdateRequest = {
+    /**
+     * Enabled
+     */
+    enabled?: boolean;
+    /**
+     * Host
+     */
+    host?: string;
+    /**
+     * Port
+     */
+    port?: number;
+    /**
+     * Security
+     */
+    security?: 'ssl' | 'starttls' | 'none';
+    /**
+     * Username
+     */
+    username?: string;
+    /**
+     * Password
+     */
+    password?: string | null;
+    /**
+     * From Email
+     */
+    from_email?: string;
+    /**
+     * From Name
+     */
+    from_name?: string;
+    /**
+     * Clear Fields
+     */
+    clear_fields?: Array<'password'>;
+};
+
+/**
+ * SmtpTestRequest
+ */
+export type SmtpTestRequest = {
+    /**
+     * To Email
+     */
+    to_email: string;
+};
+
+/**
+ * SmtpTestResponse
+ */
+export type SmtpTestResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Source
+     */
+    source?: 'db' | 'env' | 'none';
 };
 
 /**
@@ -5816,6 +5964,72 @@ export type AdminUpdateSettingsResponses = {
 };
 
 export type AdminUpdateSettingsResponse = AdminUpdateSettingsResponses[keyof AdminUpdateSettingsResponses];
+
+export type AdminGetSmtpConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/smtp';
+};
+
+export type AdminGetSmtpConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmtpConfigResponse;
+};
+
+export type AdminGetSmtpConfigResponse = AdminGetSmtpConfigResponses[keyof AdminGetSmtpConfigResponses];
+
+export type AdminUpdateSmtpConfigData = {
+    body: SmtpConfigUpdateRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/smtp';
+};
+
+export type AdminUpdateSmtpConfigErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminUpdateSmtpConfigError = AdminUpdateSmtpConfigErrors[keyof AdminUpdateSmtpConfigErrors];
+
+export type AdminUpdateSmtpConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmtpConfigResponse;
+};
+
+export type AdminUpdateSmtpConfigResponse = AdminUpdateSmtpConfigResponses[keyof AdminUpdateSmtpConfigResponses];
+
+export type AdminTestSmtpConfigData = {
+    body: SmtpTestRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/smtp/test';
+};
+
+export type AdminTestSmtpConfigErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminTestSmtpConfigError = AdminTestSmtpConfigErrors[keyof AdminTestSmtpConfigErrors];
+
+export type AdminTestSmtpConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmtpTestResponse;
+};
+
+export type AdminTestSmtpConfigResponse = AdminTestSmtpConfigResponses[keyof AdminTestSmtpConfigResponses];
 
 export type AdminGetOverviewStatsData = {
     body?: never;

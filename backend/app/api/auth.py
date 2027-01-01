@@ -41,10 +41,13 @@ from app.schemas.common import ActionMessageResponse
 from app.services.email_otp import (
     OTP_MAX_ATTEMPTS,
     OTP_TTL_SECONDS,
+    EffectiveSmtpConfig,
     generate_otp_code,
     get_admission_policy,
     get_public_auth_config,
+    get_register_bonus_config,
     hash_otp_code,
+    load_effective_smtp_config,
     otp_expiry_iso,
     send_otp_email_sync,
     validate_email_domain_policy,
@@ -181,23 +184,24 @@ async def send_email_code(
     ip = extract_client_ip(request)
     settings = get_settings()
 
-    def _precheck(db: Session) -> tuple[str, bool]:
+    def _precheck(db: Session) -> tuple[str, bool, EffectiveSmtpConfig]:
         cfg = get_public_auth_config(db)
+        smtp_cfg = load_effective_smtp_config(db)
         sname = str(cfg["site_name"] or settings.app_name)
         if payload.purpose == "reset_password":
             # Anti-enumeration: never reveal whether the email exists
             u = db.scalar(select(User).where(User.email == email, User.status == "normal"))
-            return sname, (u is not None)
+            return sname, (u is not None), smtp_cfg
         _precheck_invite_or_admission(db, email, invite_raw)
-        return sname, True
+        return sname, True, smtp_cfg
 
-    site_name, should_deliver = await run_in_db(_precheck)
+    site_name, should_deliver, smtp_cfg = await run_in_db(_precheck)
 
-    if not settings.smtp_configured() and not (settings.debug or settings.dev_otp_expose):
+    if not smtp_cfg.is_configured and not (settings.debug or settings.dev_otp_expose):
         raise AppError(
             503,
             "SMTP_NOT_CONFIGURED",
-            "邮件服务尚未配置，暂无法发送验证码，请联系管理员",
+            "邮件服务未配置，暂无法发送验证码，请联系管理员",
         )
 
     otp_rate_limiter.ensure_and_record(ip, email)
@@ -208,7 +212,7 @@ async def send_email_code(
             message="若该邮箱已注册，验证码已发送至邮箱，5 分钟内有效",
             cooldown_seconds=60,
             expires_in_seconds=OTP_TTL_SECONDS,
-            delivery_mode="smtp" if settings.smtp_configured() else "dev_fallback",
+            delivery_mode="smtp" if smtp_cfg.is_configured else "dev_fallback",
             dev_code=None,
         )
 
@@ -216,13 +220,15 @@ async def send_email_code(
     code_hash = hash_otp_code(email, code, purpose=payload.purpose)
     expires_at = otp_expiry_iso(OTP_TTL_SECONDS)
 
-    if settings.smtp_configured():
+    if smtp_cfg.is_configured:
         await run_in_threadpool(
             send_otp_email_sync,
             email,
             code,
+            smtp_cfg=smtp_cfg,
             site_name=site_name,
             ttl_minutes=OTP_TTL_SECONDS // 60,
+            purpose=payload.purpose,
         )
 
     def _store_otp(db: Session) -> None:
@@ -242,7 +248,7 @@ async def send_email_code(
 
     await run_in_db(_store_otp)
 
-    if settings.smtp_configured():
+    if smtp_cfg.is_configured:
         return SendEmailOtpResponse(
             ok=True,
             message="验证码已发送至邮箱，5 分钟内有效",
@@ -381,6 +387,31 @@ async def register(
                 db.flush()
             except IntegrityError as exc:
                 raise AppError(409, "AUTH_EMAIL_EXISTS", "该邮箱已注册") from exc
+
+            bonus_enabled, bonus_points = get_register_bonus_config(db)
+            if bonus_enabled and bonus_points > 0:
+                from app.api.notifications import push_notification
+                from app.services.ledger import credit_points
+
+                credit_points(
+                    db,
+                    user.id,
+                    bonus_points,
+                    "register_bonus",
+                    ref_id=f"register:{user.id}",
+                    op_label="SYSTEM",
+                    idempotency_key=f"register_bonus:{user.id}",
+                    note=f"新用户注册奖励 (+{bonus_points / 100:.2f} PTS)",
+                )
+                push_notification(
+                    db,
+                    user.id,
+                    kind="points",
+                    title="新用户注册奖励到账",
+                    body=f"欢迎加入！已自动赠送 {bonus_points / 100:.2f} PTS 注册积分。",
+                )
+                db.refresh(user)
+
             return (
                 to_user_profile(user, db),
                 user.role,

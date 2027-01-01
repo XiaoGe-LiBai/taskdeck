@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Save, Settings } from 'lucide-react'
+import { Mail, Save, Send, Settings } from 'lucide-react'
 import {
   adminCreateAnnouncement,
   adminGetSettings,
+  adminGetSmtpConfig,
   adminListAnnouncements,
+  adminTestSmtpConfig,
   adminUpdateAnnouncement,
   adminUpdateSettings,
+  adminUpdateSmtpConfig,
 } from '@/lib/api/sdk.gen'
 import { useToast } from '@/components/Toast'
+import { Badge } from '@/components/ui/Badge'
 import { Card, CardHeaderMeta } from '@/components/ui/Card'
 import { Input } from '@/components/ui/input'
 import { MonoLabel } from '@/components/ui/MonoLabel'
@@ -129,6 +133,19 @@ const ADMISSION_KEYS = new Set([
   'email_domain_mode',
   'email_domain_whitelist',
   'email_domain_blacklist',
+  'register_bonus_enabled',
+  'register_bonus_points',
+])
+
+const SMTP_KEYS = new Set([
+  'smtp_enabled',
+  'smtp_host',
+  'smtp_port',
+  'smtp_security',
+  'smtp_username',
+  'smtp_password_enc',
+  'smtp_from_email',
+  'smtp_from_name',
 ])
 
 const MANAGED_BY_PRODUCTS_KEYS = new Set([
@@ -142,6 +159,7 @@ const MANAGED_BY_PRODUCTS_KEYS = new Set([
 const KNOWN_KEYS = new Set([
   ...SETTING_GROUPS.flatMap((g) => g.fields.map((f) => f.key)),
   ...ADMISSION_KEYS,
+  ...SMTP_KEYS,
   ...MANAGED_BY_PRODUCTS_KEYS,
 ])
 
@@ -291,6 +309,21 @@ function AdminSettingsContent() {
     }
     payload.email_domain_whitelist = wlVal
     payload.email_domain_blacklist = blVal
+
+    // Register bonus settings
+    const regBonusEnabled = (formValues.register_bonus_enabled ?? 'false').trim().toLowerCase()
+    payload.register_bonus_enabled = regBonusEnabled === 'true' ? 'true' : 'false'
+    const regBonusRaw = (formValues.register_bonus_points ?? '0').trim()
+    if (!/^\d+$/.test(regBonusRaw)) {
+      errors.register_bonus_points = '须为 0 ~ 100000 之间的非负整数（单位：分）'
+    } else {
+      const regBonusNum = Number(regBonusRaw)
+      if (!Number.isSafeInteger(regBonusNum) || regBonusNum < 0 || regBonusNum > 100000) {
+        errors.register_bonus_points = '须在 0 ~ 100000 之间（最高 1000.00 PTS）'
+      } else {
+        payload.register_bonus_points = regBonusNum
+      }
+    }
 
     for (const item of extraItems) {
       const raw = formValues[item.key]
@@ -456,7 +489,7 @@ function AdminSettingsContent() {
                     }
                   }}
                   placeholder="qq.com, 163.com, gmail.com"
-                  className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
+                  className="w-full rounded-2xl border border-line bg-surface px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
                 />
                 {fieldErrors.email_domain_whitelist && (
                   <p className="mt-1 text-xs text-rose">{fieldErrors.email_domain_whitelist}</p>
@@ -476,11 +509,66 @@ function AdminSettingsContent() {
                     setFormValues((prev) => ({ ...prev, email_domain_blacklist: nextVal }))
                   }}
                   placeholder="tempmail.com, mailinator.com"
-                  className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
+                  className="w-full rounded-2xl border border-line bg-surface px-3.5 py-2.5 font-mono text-xs text-ink outline-none focus:border-ink/30"
                 />
+              </div>
+
+              <div className="border-t border-line pt-4">
+                <FieldLabel
+                  label="新用户注册送积分 (register_bonus_enabled)"
+                  hint="开启后，新注册用户完成验证并创建账号时自动发放注册奖励积分（老用户不补发）"
+                />
+                <SegmentedControl
+                  value={
+                    (formValues.register_bonus_enabled ?? 'false').trim().toLowerCase() === 'true'
+                      ? 'true'
+                      : 'false'
+                  }
+                  onChange={(val) =>
+                    setFormValues((prev) => ({ ...prev, register_bonus_enabled: val }))
+                  }
+                  options={[
+                    { value: 'false', label: '关闭' },
+                    { value: 'true', label: '开启' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+
+              <div className="border-t border-line pt-4">
+                <FieldLabel
+                  label="新用户注册赠送积分 (分，100 = 1.00 PTS)"
+                  hint="范围 0 ~ 100000，修改后实时对后续新注册用户生效"
+                />
+                <Input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={formValues.register_bonus_points ?? '0'}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    setFormValues((prev) => ({ ...prev, register_bonus_points: nextVal }))
+                    if (fieldErrors.register_bonus_points) {
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev }
+                        delete copy.register_bonus_points
+                        return copy
+                      })
+                    }
+                  }}
+                />
+                {fieldErrors.register_bonus_points ? (
+                  <p className="mt-1 text-xs text-rose">{fieldErrors.register_bonus_points}</p>
+                ) : Number.isFinite(Number(formValues.register_bonus_points ?? '0')) ? (
+                  <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                    折合 {formatPoints(Number(formValues.register_bonus_points ?? '0'))} PTS
+                  </p>
+                ) : null}
               </div>
             </div>
           </Card>
+
+          <SmtpSettingsCard />
 
           {SETTING_GROUPS.map((group) => (
             <Card key={group.eyebrow}>
@@ -660,7 +748,7 @@ function AdminAnnouncementManager() {
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="填写面向用户的公告内容…"
-            className="w-full rounded-2xl border border-line bg-white px-3.5 py-2.5 text-xs text-ink outline-none focus:border-ink/30"
+            className="w-full rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink outline-none focus:border-ink/30"
           />
         </div>
         <div className="flex justify-end">
@@ -673,6 +761,258 @@ function AdminAnnouncementManager() {
             {saveAnnMutation.isPending ? '保存中…' : editingId !== null ? '更新当前公告' : '发布新公告'}
           </PillButton>
         </div>
+      </div>
+    </Card>
+  )
+}
+
+function SmtpSettingsCard() {
+  const qc = useQueryClient()
+  const { push } = useToast()
+
+  const [enabled, setEnabled] = useState(false)
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('465')
+  const [security, setSecurity] = useState<'ssl' | 'starttls' | 'none'>('ssl')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [clearPassword, setClearPassword] = useState(false)
+  const [fromEmail, setFromEmail] = useState('')
+  const [fromName, setFromName] = useState('')
+  const [testRecipient, setTestRecipient] = useState('')
+
+  const smtpQuery = useQuery({
+    queryKey: ['admin-smtp-config'],
+    queryFn: async () => unwrapOrThrow(await adminGetSmtpConfig()),
+  })
+
+  useEffect(() => {
+    const d = smtpQuery.data
+    if (!d) return
+    setEnabled(d.enabled ?? false)
+    setHost(d.host ?? '')
+    setPort(String(d.port ?? 465))
+    setSecurity(d.security ?? 'ssl')
+    setUsername(d.username ?? '')
+    setPassword('')
+    setClearPassword(false)
+    setFromEmail(d.from_email ?? '')
+    setFromName(d.from_name ?? '')
+  }, [smtpQuery.data])
+
+  const saveSmtpMutation = useMutation({
+    mutationFn: async () => {
+      const parsedPort = Number(port)
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        throw new Error('SMTP 端口须为 1 ~ 65535 的整数')
+      }
+      return unwrapOrThrow(
+        await adminUpdateSmtpConfig({
+          body: {
+            enabled,
+            host: host.trim(),
+            port: parsedPort,
+            security,
+            username: username.trim(),
+            password: clearPassword ? null : password.trim() || null,
+            from_email: fromEmail.trim(),
+            from_name: fromName.trim(),
+            clear_fields: clearPassword ? ['password'] : [],
+          },
+        }),
+      )
+    },
+    onSuccess: () => {
+      setPassword('')
+      setClearPassword(false)
+      push('发件邮箱 (SMTP) 配置已保存', 'sage')
+      void qc.invalidateQueries({ queryKey: ['admin-smtp-config'] })
+      void qc.invalidateQueries({ queryKey: ['auth-public-config'] })
+    },
+    onError: (err: unknown) => push(extractApiError(err), 'rose'),
+  })
+
+  const testSmtpMutation = useMutation({
+    mutationFn: async () => {
+      const target = testRecipient.trim()
+      if (!target || !target.includes('@')) {
+        throw new Error('请输入有效的测试收件人邮箱')
+      }
+      return unwrapOrThrow(
+        await adminTestSmtpConfig({
+          body: { to_email: target },
+        }),
+      )
+    },
+    onSuccess: (res) => {
+      push(res.message || '测试邮件发送成功', 'sage')
+    },
+    onError: (err: unknown) => push(extractApiError(err), 'rose'),
+  })
+
+  const cfg = smtpQuery.data
+  const sourceLabel =
+    cfg?.source === 'db' ? '数据库配置生效' : cfg?.source === 'env' ? '.env 默认生效' : '未配置'
+
+  return (
+    <Card>
+      <CardHeaderMeta
+        eyebrow="EMAIL & SMTP"
+        title="邮件与发件配置"
+        right={
+          <div className="flex items-center gap-2">
+            <Badge tone={cfg?.effective_configured ? 'sage' : 'amber'} dot>
+              {cfg?.effective_configured ? `已就绪 · ${sourceLabel}` : sourceLabel}
+            </Badge>
+            <Mail className="size-4 text-ink-muted" />
+          </div>
+        }
+      />
+
+      <p className="mt-2 text-xs text-ink-muted">
+        数据库配置优先于 .env 环境变量；授权码/密码经独立 HKDF 派生子密钥 Fernet 加密保存，接口仅返回掩码。留空不覆盖原密码。
+      </p>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div>
+          <FieldLabel label="发件服务开关 (enabled)" hint="关闭且无 .env 配置时，验证码接口明确提示未配置" />
+          <SegmentedControl
+            value={enabled ? 'true' : 'false'}
+            onChange={(v) => setEnabled(v === 'true')}
+            options={[
+              { value: 'false', label: '停用' },
+              { value: 'true', label: '启用' },
+            ]}
+            className="w-full"
+          />
+        </div>
+
+        <div>
+          <FieldLabel label="安全协议 (smtp_security)" hint="常用端口：SSL 465 / STARTTLS 587 / 无加密 25" />
+          <SegmentedControl
+            value={security}
+            onChange={(v) => setSecurity(v)}
+            options={[
+              { value: 'ssl', label: 'SSL' },
+              { value: 'starttls', label: 'STARTTLS' },
+              { value: 'none', label: 'None' },
+            ]}
+            className="w-full"
+          />
+        </div>
+
+        <div>
+          <FieldLabel label="SMTP 服务器地址 (smtp_host)" hint="例如 smtp.qq.com / smtp.163.com / smtp.gmail.com" />
+          <Input
+            value={host}
+            onChange={(e) => setHost(e.target.value)}
+            placeholder="smtp.qq.com"
+            className="font-mono"
+          />
+        </div>
+
+        <div>
+          <FieldLabel label="SMTP 端口 (smtp_port)" hint="1 ~ 65535，默认 465" />
+          <Input
+            type="number"
+            min={1}
+            max={65535}
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+            placeholder="465"
+            className="font-mono"
+          />
+        </div>
+
+        <div>
+          <FieldLabel label="SMTP 用户名 (smtp_username)" hint="通常为发件邮箱账号" />
+          <Input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="bot@example.com"
+          />
+        </div>
+
+        <div>
+          <FieldLabel
+            label="SMTP 密码 / 授权码 (smtp_password)"
+            hint={
+              cfg?.has_password
+                ? `已保存 (${cfg.password_mask || '****'})，留空保留原值`
+                : '首次配置请填入邮箱授权码或密码'
+            }
+          />
+          <Input
+            type="password"
+            autoComplete="new-password"
+            disabled={clearPassword}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={cfg?.has_password ? `已加密保存 (${cfg.password_mask || '****'})` : '输入授权码/密码'}
+          />
+          {cfg?.has_password && (
+            <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-ink-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clearPassword}
+                onChange={(e) => {
+                  setClearPassword(e.target.checked)
+                  if (e.target.checked) setPassword('')
+                }}
+              />
+              清空已保存的密码/授权码
+            </label>
+          )}
+        </div>
+
+        <div>
+          <FieldLabel label="发件人邮箱 (from_email)" hint="展示在收件人看到的 From 地址中" />
+          <Input
+            type="email"
+            value={fromEmail}
+            onChange={(e) => setFromEmail(e.target.value)}
+            placeholder="noreply@example.com"
+          />
+        </div>
+
+        <div>
+          <FieldLabel label="发件人显示名 (from_name)" hint="格式为 from_name <from_email>，如 托管鸭 TaskDeck" />
+          <Input
+            value={fromName}
+            onChange={(e) => setFromName(e.target.value)}
+            placeholder="托管鸭 TaskDeck"
+          />
+        </div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <div className="flex min-w-[240px] flex-1 flex-wrap items-center gap-2">
+          <Input
+            type="email"
+            value={testRecipient}
+            onChange={(e) => setTestRecipient(e.target.value)}
+            placeholder="输入测试收件邮箱，如 test@example.com"
+            className="max-w-xs"
+          />
+          <PillButton
+            size="sm"
+            variant="secondary"
+            disabled={testSmtpMutation.isPending || !testRecipient.trim()}
+            onClick={() => testSmtpMutation.mutate()}
+          >
+            <Send className="size-3.5" />
+            {testSmtpMutation.isPending ? '发送中…' : '发送测试邮件'}
+          </PillButton>
+        </div>
+
+        <PillButton
+          size="sm"
+          disabled={saveSmtpMutation.isPending}
+          onClick={() => saveSmtpMutation.mutate()}
+        >
+          <Save className="size-3.5" />
+          {saveSmtpMutation.isPending ? '保存中…' : '保存发件配置'}
+        </PillButton>
       </div>
     </Card>
   )

@@ -222,6 +222,17 @@ export const ActivityItemSchema = {
             type: 'string',
             title: 'Schedule Hint'
         },
+        mini_program_link: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Mini Program Link'
+        },
         min_vip_level: {
             type: 'integer',
             title: 'Min Vip Level'
@@ -620,6 +631,18 @@ export const AdminActivityCreateRequestSchema = {
             title: 'Schedule Hint',
             default: ''
         },
+        mini_program_link: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Mini Program Link'
+        },
         min_vip_level: {
             type: 'integer',
             maximum: 2,
@@ -890,6 +913,17 @@ export const AdminActivityItemSchema = {
         schedule_hint: {
             type: 'string',
             title: 'Schedule Hint'
+        },
+        mini_program_link: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Mini Program Link'
         },
         min_vip_level: {
             type: 'integer',
@@ -1204,6 +1238,18 @@ export const AdminActivityUpdateRequestSchema = {
                 }
             ],
             title: 'Schedule Hint'
+        },
+        mini_program_link: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 1000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Mini Program Link'
         },
         min_vip_level: {
             anyOf: [
@@ -4158,6 +4204,16 @@ export const PublicAuthConfigResponseSchema = {
             type: 'string',
             title: 'Site Name',
             default: '托管鸭'
+        },
+        register_bonus_enabled: {
+            type: 'boolean',
+            title: 'Register Bonus Enabled',
+            default: false
+        },
+        register_bonus_points: {
+            type: 'integer',
+            title: 'Register Bonus Points',
+            default: 0
         }
     },
     type: 'object',
@@ -4515,6 +4571,180 @@ export const SiteInfoResponseSchema = {
     type: 'object',
     required: ['site_name', 'tagline', 'version', 'arch', 'integrations'],
     title: 'SiteInfoResponse'
+} as const;
+
+export const SmtpConfigResponseSchema = {
+    properties: {
+        enabled: {
+            type: 'boolean',
+            title: 'Enabled',
+            default: false
+        },
+        host: {
+            type: 'string',
+            title: 'Host',
+            default: ''
+        },
+        port: {
+            type: 'integer',
+            title: 'Port',
+            default: 465
+        },
+        security: {
+            type: 'string',
+            enum: ['ssl', 'starttls', 'none'],
+            title: 'Security',
+            default: 'ssl'
+        },
+        username: {
+            type: 'string',
+            title: 'Username',
+            default: ''
+        },
+        has_password: {
+            type: 'boolean',
+            title: 'Has Password',
+            default: false
+        },
+        password_mask: {
+            type: 'string',
+            title: 'Password Mask',
+            default: ''
+        },
+        password_degraded: {
+            type: 'boolean',
+            title: 'Password Degraded',
+            default: false
+        },
+        from_email: {
+            type: 'string',
+            title: 'From Email',
+            default: ''
+        },
+        from_name: {
+            type: 'string',
+            title: 'From Name',
+            default: ''
+        },
+        source: {
+            type: 'string',
+            enum: ['db', 'env', 'none'],
+            title: 'Source',
+            default: 'none'
+        },
+        effective_configured: {
+            type: 'boolean',
+            title: 'Effective Configured',
+            default: false
+        }
+    },
+    type: 'object',
+    title: 'SmtpConfigResponse'
+} as const;
+
+export const SmtpConfigUpdateRequestSchema = {
+    properties: {
+        enabled: {
+            type: 'boolean',
+            title: 'Enabled',
+            default: false
+        },
+        host: {
+            type: 'string',
+            maxLength: 255,
+            title: 'Host',
+            default: ''
+        },
+        port: {
+            type: 'integer',
+            maximum: 65535,
+            minimum: 1,
+            title: 'Port',
+            default: 465
+        },
+        security: {
+            type: 'string',
+            enum: ['ssl', 'starttls', 'none'],
+            title: 'Security',
+            default: 'ssl'
+        },
+        username: {
+            type: 'string',
+            maxLength: 255,
+            title: 'Username',
+            default: ''
+        },
+        password: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 512
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Password'
+        },
+        from_email: {
+            type: 'string',
+            maxLength: 255,
+            title: 'From Email',
+            default: ''
+        },
+        from_name: {
+            type: 'string',
+            maxLength: 120,
+            title: 'From Name',
+            default: ''
+        },
+        clear_fields: {
+            items: {
+                type: 'string',
+                const: 'password'
+            },
+            type: 'array',
+            title: 'Clear Fields'
+        }
+    },
+    type: 'object',
+    title: 'SmtpConfigUpdateRequest'
+} as const;
+
+export const SmtpTestRequestSchema = {
+    properties: {
+        to_email: {
+            type: 'string',
+            format: 'email',
+            title: 'To Email'
+        }
+    },
+    type: 'object',
+    required: ['to_email'],
+    title: 'SmtpTestRequest'
+} as const;
+
+export const SmtpTestResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        source: {
+            type: 'string',
+            enum: ['db', 'env', 'none'],
+            title: 'Source',
+            default: 'none'
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'SmtpTestResponse'
 } as const;
 
 export const SseTicketResponseSchema = {

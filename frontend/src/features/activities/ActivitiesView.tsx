@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Clock,
   Compass,
+  Copy,
   RefreshCw,
   Search,
   Sparkles,
@@ -43,9 +44,18 @@ import {
 } from '@/components/yyb/YybQrBindModal'
 import { unwrapOrThrow } from '@/lib/apiClient'
 import { getStoredToken } from '@/lib/auth'
+import { copyText } from '@/lib/clipboard'
 import { useEventSource, type SseHandlers } from '@/lib/sse'
 import { useDialogA11y } from '@/lib/useDialogA11y'
 import { cn, formatPoints, formatTimeShort } from '@/lib/utils'
+
+function parseMiniProgramLinks(raw?: string | null): string[] {
+  if (!raw) return []
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
 
 export function ActivitiesView() {
   const navigate = useNavigate()
@@ -69,16 +79,42 @@ export function ActivitiesView() {
 
   // Styled cancel confirmation modal (replaces native window.confirm)
   const [cancelingItem, setCancelingItem] = useState<ActivityItem | null>(null)
+  // Multi-line mini program link copy modal
+  const [miniLinkModalItem, setMiniLinkModalItem] = useState<ActivityItem | null>(null)
+  const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
   const activeModalRef = useRef<HTMLDivElement | null>(null)
   const closeActiveModal = useCallback(() => {
     setEnrollingItem(null)
     setManagingItem(null)
     setCancelingItem(null)
+    setMiniLinkModalItem(null)
   }, [])
   useDialogA11y(
-    Boolean(enrollingItem || managingItem || cancelingItem),
+    Boolean(enrollingItem || managingItem || cancelingItem || miniLinkModalItem),
     closeActiveModal,
     activeModalRef,
+  )
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
+  const handleCopyMiniLink = useCallback(
+    async (text: string, key: string) => {
+      const res = await copyText(text)
+      if (res.ok) {
+        setCopiedLinkKey(key)
+        if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = window.setTimeout(() => setCopiedLinkKey(null), 1800)
+        push('已复制，去微信粘贴打开', 'sage')
+      } else {
+        push('复制失败，请手动长按或选中复制', 'amber')
+      }
+    },
+    [push],
   )
 
   // Friend-scoped SSE live activity status & log drawer
@@ -472,10 +508,26 @@ export function ActivitiesView() {
                     </div>
 
                     <div className="shrink-0 text-right">
-                      <MonoLabel className="text-[10px]">FEE</MonoLabel>
+                      <MonoLabel className="text-[10px]">报名费</MonoLabel>
                       <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-                        {isFree ? 'FREE' : `${formatPoints(item.pay_points_cost)} PTS`}
+                        {isFree ? (
+                          <span className="text-sage">免费</span>
+                        ) : item.pay_points_cost < item.points_cost ? (
+                          <span className="inline-flex items-baseline gap-1.5">
+                            <span>{formatPoints(item.pay_points_cost)} PTS</span>
+                            <span className="text-[11px] font-normal text-ink-faint line-through">
+                              {formatPoints(item.points_cost)}
+                            </span>
+                          </span>
+                        ) : (
+                          `${formatPoints(item.pay_points_cost)} PTS`
+                        )}
                       </div>
+                      {item.priority_cost > 0 && (
+                        <div className="mt-0.5 font-mono text-[10px] text-amber tabular-nums">
+                          可插队 +{formatPoints(item.priority_cost)} PTS（原价）
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -529,55 +581,91 @@ export function ActivitiesView() {
                   })()}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3.5">
-                  {item.enrolled ? (
-                    <>
-                      {item.bind_type === 'yyb_qr' && activeYybAccounts.length > 0 && (() => {
-                        const selCount =
-                          (item.selected_bound_account_ids ?? []).length > 0
-                            ? item.selected_bound_account_ids!.length
-                            : item.bound_account_id
-                              ? 1
-                              : 0
-                        return (
+                {(() => {
+                  const miniLinks = parseMiniProgramLinks(item.mini_program_link)
+                  const singleCopyKey = `card:${item.id}`
+                  const isCopied = copiedLinkKey === singleCopyKey
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
+                      <div>
+                        {miniLinks.length > 0 && (
                           <PillButton
                             size="sm"
-                            variant="primary"
-                            onClick={() => handleManageClick(item)}
+                            variant="secondary"
+                            onClick={() => {
+                              if (miniLinks.length === 1) {
+                                void handleCopyMiniLink(miniLinks[0], singleCopyKey)
+                              } else {
+                                setMiniLinkModalItem(item)
+                              }
+                            }}
                           >
-                            <Check className="size-3.5" />
-                            管理账号 ({selCount}/{activeYybAccounts.length})
+                            {isCopied ? (
+                              <Check className="size-3.5 text-sage" />
+                            ) : (
+                              <Copy className="size-3.5" />
+                            )}
+                            {isCopied
+                              ? '已复制'
+                              : miniLinks.length > 1
+                                ? `复制小程序链接 (${miniLinks.length})`
+                                : '复制小程序链接'}
                           </PillButton>
-                        )
-                      })()}
-                      <PillButton
-                        size="sm"
-                        variant="secondary"
-                        disabled={cancelMutation.isPending}
-                        onClick={() => handleCancelClick(item)}
-                      >
-                        取消报名
-                      </PillButton>
-                    </>
-                  ) : userVipLevel < item.min_vip_level ? (
-                    <PillButton
-                      variant="secondary"
-                      onClick={() => navigate({ to: '/points' })}
-                      className="w-full sm:w-auto"
-                    >
-                      需升级 {getMembershipTierMeta(item.min_vip_level).code}
-                    </PillButton>
-                  ) : (
-                    <PillButton
-                      variant="primary"
-                      onClick={() => handleEnrollClick(item)}
-                      className="w-full sm:w-auto"
-                    >
-                      <Sparkles className="size-3.5" />
-                      立即报名
-                    </PillButton>
-                  )}
-                </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {item.enrolled ? (
+                          <>
+                            {item.bind_type === 'yyb_qr' && activeYybAccounts.length > 0 && (() => {
+                              const selCount =
+                                (item.selected_bound_account_ids ?? []).length > 0
+                                  ? item.selected_bound_account_ids!.length
+                                  : item.bound_account_id
+                                    ? 1
+                                    : 0
+                              return (
+                                <PillButton
+                                  size="sm"
+                                  variant="primary"
+                                  onClick={() => handleManageClick(item)}
+                                >
+                                  <Check className="size-3.5" />
+                                  管理账号 ({selCount}/{activeYybAccounts.length})
+                                </PillButton>
+                              )
+                            })()}
+                            <PillButton
+                              size="sm"
+                              variant="secondary"
+                              disabled={cancelMutation.isPending}
+                              onClick={() => handleCancelClick(item)}
+                            >
+                              取消报名
+                            </PillButton>
+                          </>
+                        ) : userVipLevel < item.min_vip_level ? (
+                          <PillButton
+                            variant="secondary"
+                            onClick={() => navigate({ to: '/points' })}
+                            className="w-full sm:w-auto"
+                          >
+                            需升级 {getMembershipTierMeta(item.min_vip_level).code}
+                          </PillButton>
+                        ) : (
+                          <PillButton
+                            variant="primary"
+                            onClick={() => handleEnrollClick(item)}
+                            className="w-full sm:w-auto"
+                          >
+                            <Sparkles className="size-3.5" />
+                            立即报名
+                          </PillButton>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
               </MagicBentoCard>
             )
           })}
@@ -892,6 +980,108 @@ export function ActivitiesView() {
                   {cancelMutation.isPending ? '取消中…' : '确认取消报名'}
                 </PillButton>
               </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Multi-line Mini Program Link Modal */}
+      {miniLinkModalItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="motion-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden bg-[#121214]/45 p-4 backdrop-blur-[8px] sm:p-6"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMiniLinkModalItem(null)
+            }}
+          >
+            <div
+              ref={activeModalRef}
+              style={{ backgroundColor: 'var(--color-modal-surface)' }}
+              className="motion-modal-panel relative flex max-h-[calc(100dvh-48px)] w-full max-w-md flex-col overflow-y-auto rounded-[24px] border border-line-strong p-6 text-ink shadow-[0_24px_64px_-16px_rgba(24,24,27,0.28),0_4px_16px_-4px_rgba(24,24,27,0.10)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <MonoLabel className="text-ink-faint">MINI PROGRAM LINKS</MonoLabel>
+                  <h3 className="mt-1 truncate text-lg font-semibold text-ink">
+                    {miniLinkModalItem.name}
+                  </h3>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    点击复制链接后，去微信聊天窗口粘贴发送即可打开对应小程序。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMiniLinkModalItem(null)}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink-muted hover:text-ink cursor-pointer"
+                  aria-label="关闭"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {(() => {
+                const links = parseMiniProgramLinks(miniLinkModalItem.mini_program_link)
+                const allKey = `all:${miniLinkModalItem.id}`
+                const allCopied = copiedLinkKey === allKey
+                return (
+                  <>
+                    <div className="mt-4 flex flex-col gap-2">
+                      {links.map((line, idx) => {
+                        const lineKey = `line:${miniLinkModalItem.id}:${idx}`
+                        const isLineCopied = copiedLinkKey === lineKey
+                        return (
+                          <div
+                            key={lineKey}
+                            className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-bg/65 px-3.5 py-2.5"
+                          >
+                            <code className="min-w-0 flex-1 break-all font-mono text-xs text-ink select-all">
+                              {line}
+                            </code>
+                            <PillButton
+                              size="sm"
+                              variant="secondary"
+                              className="shrink-0"
+                              onClick={() => void handleCopyMiniLink(line, lineKey)}
+                            >
+                              {isLineCopied ? (
+                                <Check className="size-3.5 text-sage" />
+                              ) : (
+                                <Copy className="size-3.5" />
+                              )}
+                              {isLineCopied ? '已复制' : '复制'}
+                            </PillButton>
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-end gap-2">
+                      <PillButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setMiniLinkModalItem(null)}
+                      >
+                        关闭
+                      </PillButton>
+                      <PillButton
+                        size="sm"
+                        variant="primary"
+                        onClick={() => void handleCopyMiniLink(links.join('\n'), allKey)}
+                      >
+                        {allCopied ? (
+                          <Check className="size-3.5" />
+                        ) : (
+                          <Copy className="size-3.5" />
+                        )}
+                        {allCopied ? '已复制全部' : '复制全部'}
+                      </PillButton>
+                    </div>
+                  </>
+                )
+              })()}
             </div>
           </div>,
           document.body,

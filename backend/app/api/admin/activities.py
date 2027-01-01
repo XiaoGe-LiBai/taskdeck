@@ -46,6 +46,14 @@ def _normalize_task_inject_var(raw: str | None) -> str:
     return val
 
 
+def _normalize_mini_program_link(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    lines = [line.strip() for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    cleaned = "\n".join(line for line in lines if line)
+    return cleaned or None
+
+
 def _to_admin_item(row: Project, live_enrolled_count: int) -> AdminActivityItem:
     item = AdminActivityItem.model_validate(row)
     item.enrolled_count = live_enrolled_count
@@ -169,6 +177,7 @@ def create_activity(
             priority_cost=payload.priority_cost,
             reward_hint=payload.reward_hint.strip(),
             schedule_hint=payload.schedule_hint.strip(),
+            mini_program_link=_normalize_mini_program_link(payload.mini_program_link),
             min_vip_level=payload.min_vip_level,
             deadline_at=(payload.deadline_at or "").strip() or None,
             status=payload.status,
@@ -430,6 +439,8 @@ def update_activity(
             row.reward_hint = payload.reward_hint.strip()
         if payload.schedule_hint is not None:
             row.schedule_hint = payload.schedule_hint.strip()
+        if "mini_program_link" in payload.model_fields_set:
+            row.mini_program_link = _normalize_mini_program_link(payload.mini_program_link)
         if payload.min_vip_level is not None:
             row.min_vip_level = payload.min_vip_level
         if "deadline_at" in payload.model_fields_set:

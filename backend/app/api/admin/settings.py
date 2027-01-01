@@ -5,23 +5,38 @@ import json
 import math
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pydantic import BaseModel, Field
 
+from app.core.config import get_settings
+from app.core.crypto import encrypt_smtp_secret, mask_secret
 from app.core.db import atomic_write_tx, get_db, utc_iso
 from app.core.errors import AppError
+from app.core.ratelimit import extract_client_ip, smtp_test_rate_limiter
 from app.deps import require_admin
 from app.models import Announcement, SystemSetting, User
 from app.schemas.admin import (
+    SmtpConfigResponse,
+    SmtpConfigUpdateRequest,
+    SmtpTestRequest,
+    SmtpTestResponse,
     SystemSettingItem,
     SystemSettingsResponse,
     SystemSettingsUpdateRequest,
 )
 from app.schemas.common import AnnouncementItem
-from app.services.email_otp import normalize_domain_list_input, parse_domain_list
+from app.services.email_otp import (
+    REGISTER_BONUS_MAX_POINTS,
+    SMTP_SETTING_KEYS,
+    load_effective_smtp_config,
+    normalize_domain_list_input,
+    parse_domain_list,
+    send_test_email_sync,
+)
 from app.services.ledger import get_economy_settings, write_audit_log
 
 router = APIRouter(tags=["admin-settings"])
@@ -119,13 +134,28 @@ def _normalize_setting_value(key: str, raw: Any) -> str:
             raise AppError(400, "INVALID_SETTING", f"{key} 必须在 1.0 到 10.0 之间")
         return str(val_f)
 
-    if key == "invite_code_required":
+    if key in ("invite_code_required", "register_bonus_enabled"):
         if isinstance(raw, bool):
             raise AppError(400, "INVALID_SETTING", f"{key} 请传入字符串 'true' 或 'false'")
         val_s = str(raw).strip().lower()
         if val_s not in ("true", "false"):
             raise AppError(400, "INVALID_SETTING", f"{key} 必须是 'true' 或 'false'")
         return val_s
+
+    if key == "register_bonus_points":
+        if isinstance(raw, bool):
+            raise AppError(400, "INVALID_SETTING", f"{key} 不允许为布尔值")
+        try:
+            val = int(raw)
+        except (ValueError, TypeError) as exc:
+            raise AppError(400, "INVALID_SETTING", f"{key} 必须为整数（单位：分，100=1.00 PTS）") from exc
+        if val < 0 or val > REGISTER_BONUS_MAX_POINTS:
+            raise AppError(
+                400,
+                "INVALID_SETTING",
+                f"{key} 必须在 0 到 {REGISTER_BONUS_MAX_POINTS} 之间",
+            )
+        return str(val)
 
     if key == "email_domain_mode":
         val_s = str(raw).strip().lower()
@@ -149,10 +179,147 @@ def _normalize_setting_value(key: str, raw: Any) -> str:
 
 @router.get("/settings", response_model=SystemSettingsResponse, operation_id="adminGetSettings")
 def get_settings_view(db: Session = Depends(get_db)) -> SystemSettingsResponse:
-    rows = db.scalars(select(SystemSetting).order_by(SystemSetting.key)).all()
+    rows = db.scalars(
+        select(SystemSetting)
+        .where(SystemSetting.key != "smtp_password_enc")
+        .order_by(SystemSetting.key)
+    ).all()
     return SystemSettingsResponse(
         items=[SystemSettingItem.model_validate(r) for r in rows],
         economy=get_economy_settings(db),
+    )
+
+
+def _smtp_cfg_to_response(db: Session) -> SmtpConfigResponse:
+    cfg = load_effective_smtp_config(db)
+    pw_mask = mask_secret(cfg.password) if (cfg.password and not cfg.password_degraded) else ("****" if cfg.has_password else "")
+    return SmtpConfigResponse(
+        enabled=cfg.enabled,
+        host=cfg.host,
+        port=cfg.port,
+        security=cfg.security,
+        username=cfg.username,
+        has_password=cfg.has_password,
+        password_mask=pw_mask,
+        password_degraded=cfg.password_degraded,
+        from_email=cfg.from_email,
+        from_name=cfg.from_name,
+        source=cfg.source,
+        effective_configured=cfg.is_configured,
+    )
+
+
+def _upsert_setting(db: Session, key: str, value: str, now_ts: str, description: str = "") -> None:
+    row = db.get(SystemSetting, key)
+    if row is None:
+        db.add(SystemSetting(key=key, value=value, description=description, updated_at=now_ts))
+    else:
+        row.value = value
+        row.updated_at = now_ts
+
+
+@router.get("/settings/smtp", response_model=SmtpConfigResponse, operation_id="adminGetSmtpConfig")
+def get_smtp_config_view(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SmtpConfigResponse:
+    return _smtp_cfg_to_response(db)
+
+
+@router.put("/settings/smtp", response_model=SmtpConfigResponse, operation_id="adminUpdateSmtpConfig")
+def update_smtp_config_view(
+    payload: SmtpConfigUpdateRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SmtpConfigResponse:
+    host = payload.host.strip()
+    username = payload.username.strip()
+    from_email = payload.from_email.strip()
+    from_name = payload.from_name.strip()
+
+    if payload.enabled and not host:
+        raise AppError(400, "INVALID_SMTP_CONFIG", "启用发件服务时必须填写 SMTP 服务器地址 (host)")
+    if payload.enabled and not (from_email or username):
+        raise AppError(400, "INVALID_SMTP_CONFIG", "启用发件服务时必须填写发件人邮箱或 SMTP 用户名")
+
+    with atomic_write_tx(db):
+        before = _smtp_cfg_to_response(db).model_dump()
+        now_ts = utc_iso()
+
+        _upsert_setting(db, "smtp_enabled", "true" if payload.enabled else "false", now_ts, "是否启用发件邮箱")
+        _upsert_setting(db, "smtp_host", host, now_ts, "SMTP 服务器地址")
+        _upsert_setting(db, "smtp_port", str(payload.port), now_ts, "SMTP 端口")
+        _upsert_setting(db, "smtp_security", payload.security, now_ts, "SMTP 安全协议")
+        _upsert_setting(db, "smtp_username", username, now_ts, "SMTP 用户名")
+        _upsert_setting(db, "smtp_from_email", from_email, now_ts, "发件人邮箱")
+        _upsert_setting(db, "smtp_from_name", from_name, now_ts, "发件人显示名称")
+
+        existing_pw_row = db.get(SystemSetting, "smtp_password_enc")
+        if "password" in set(payload.clear_fields):
+            if existing_pw_row is not None:
+                existing_pw_row.value = ""
+                existing_pw_row.updated_at = now_ts
+        elif payload.password is not None and payload.password.strip() != "":
+            enc = encrypt_smtp_secret(payload.password.strip())
+            _upsert_setting(db, "smtp_password_enc", enc or "", now_ts, "SMTP 授权码/密码（加密）")
+
+        db.flush()
+        after_resp = _smtp_cfg_to_response(db)
+        write_audit_log(
+            db,
+            admin,
+            action="admin.settings.smtp.update",
+            target_type="system_settings",
+            target_id="smtp",
+            before_obj=before,
+            after_obj=after_resp.model_dump(),
+        )
+        return after_resp
+
+
+@router.post("/settings/smtp/test", response_model=SmtpTestResponse, operation_id="adminTestSmtpConfig")
+async def test_smtp_config_view(
+    payload: SmtpTestRequest,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SmtpTestResponse:
+    ip = extract_client_ip(request)
+    smtp_test_rate_limiter.ensure_and_record(ip, admin.email)
+
+    cfg = load_effective_smtp_config(db)
+    site_row = db.get(SystemSetting, "site_name")
+    site_name = (site_row.value if site_row and site_row.value else get_settings().app_name).strip()
+
+    try:
+        await run_in_threadpool(send_test_email_sync, cfg, payload.to_email, site_name=site_name)
+    except AppError as exc:
+        with atomic_write_tx(db):
+            write_audit_log(
+                db,
+                admin,
+                action="admin.settings.smtp.test",
+                target_type="system_settings",
+                target_id="smtp",
+                before_obj={"to_email": payload.to_email, "source": cfg.source},
+                after_obj={"ok": False, "code": exc.code, "message": exc.message},
+            )
+        raise
+
+    with atomic_write_tx(db):
+        write_audit_log(
+            db,
+            admin,
+            action="admin.settings.smtp.test",
+            target_type="system_settings",
+            target_id="smtp",
+            before_obj={"to_email": payload.to_email, "source": cfg.source},
+            after_obj={"ok": True, "host": cfg.host, "port": cfg.port, "security": cfg.security},
+        )
+    return SmtpTestResponse(
+        ok=True,
+        message=f"测试邮件已发送至 {payload.to_email}，请查收",
+        source=cfg.source,
     )
 
 
@@ -331,6 +498,8 @@ def update_settings_view(
             key = raw_key.strip()
             if not key or len(key) > 128:
                 raise AppError(400, "INVALID_SETTING_KEY", f"非法配置键名: {raw_key}")
+            if key in SMTP_SETTING_KEYS:
+                raise AppError(400, "INVALID_SETTING", "SMTP 发件配置请使用专用邮件配置接口保存")
             normalized = _normalize_setting_value(key, raw_val)
             existing = db.get(SystemSetting, key)
             if existing is None:
@@ -370,7 +539,11 @@ def update_settings_view(
             after_obj=after,
         )
 
-    rows = db.scalars(select(SystemSetting).order_by(SystemSetting.key)).all()
+    rows = db.scalars(
+        select(SystemSetting)
+        .where(SystemSetting.key != "smtp_password_enc")
+        .order_by(SystemSetting.key)
+    ).all()
     return SystemSettingsResponse(
         items=[SystemSettingItem.model_validate(r) for r in rows],
         economy=get_economy_settings(db),

@@ -3131,6 +3131,107 @@
         }
       }
     },
+    "/api/admin/settings/smtp": {
+      "get": {
+        "tags": [
+          "admin-settings"
+        ],
+        "summary": "Get Smtp Config View",
+        "operationId": "adminGetSmtpConfig",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-settings"
+        ],
+        "summary": "Update Smtp Config View",
+        "operationId": "adminUpdateSmtpConfig",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmtpConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpConfigResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/smtp/test": {
+      "post": {
+        "tags": [
+          "admin-settings"
+        ],
+        "summary": "Test Smtp Config View",
+        "operationId": "adminTestSmtpConfig",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmtpTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpTestResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/overview/stats": {
       "get": {
         "tags": [
@@ -4241,6 +4342,17 @@
             "type": "string",
             "title": "Schedule Hint"
           },
+          "mini_program_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mini Program Link"
+          },
           "min_vip_level": {
             "type": "integer",
             "title": "Min Vip Level"
@@ -4691,6 +4803,18 @@
             "title": "Schedule Hint",
             "default": ""
           },
+          "mini_program_link": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mini Program Link"
+          },
           "min_vip_level": {
             "type": "integer",
             "maximum": 2.0,
@@ -4993,6 +5117,17 @@
           "schedule_hint": {
             "type": "string",
             "title": "Schedule Hint"
+          },
+          "mini_program_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mini Program Link"
           },
           "min_vip_level": {
             "type": "integer",
@@ -5343,6 +5478,18 @@
               }
             ],
             "title": "Schedule Hint"
+          },
+          "mini_program_link": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mini Program Link"
           },
           "min_vip_level": {
             "anyOf": [
@@ -8691,6 +8838,16 @@
             "type": "string",
             "title": "Site Name",
             "default": "托管鸭"
+          },
+          "register_bonus_enabled": {
+            "type": "boolean",
+            "title": "Register Bonus Enabled",
+            "default": false
+          },
+          "register_bonus_points": {
+            "type": "integer",
+            "title": "Register Bonus Points",
+            "default": 0
           }
         },
         "type": "object",
@@ -9081,6 +9238,196 @@
           "integrations"
         ],
         "title": "SiteInfoResponse"
+      },
+      "SmtpConfigResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port",
+            "default": 465
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "ssl",
+              "starttls",
+              "none"
+            ],
+            "title": "Security",
+            "default": "ssl"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password",
+            "default": false
+          },
+          "password_mask": {
+            "type": "string",
+            "title": "Password Mask",
+            "default": ""
+          },
+          "password_degraded": {
+            "type": "boolean",
+            "title": "Password Degraded",
+            "default": false
+          },
+          "from_email": {
+            "type": "string",
+            "title": "From Email",
+            "default": ""
+          },
+          "from_name": {
+            "type": "string",
+            "title": "From Name",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "db",
+              "env",
+              "none"
+            ],
+            "title": "Source",
+            "default": "none"
+          },
+          "effective_configured": {
+            "type": "boolean",
+            "title": "Effective Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SmtpConfigResponse"
+      },
+      "SmtpConfigUpdateRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "host": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 465
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "ssl",
+              "starttls",
+              "none"
+            ],
+            "title": "Security",
+            "default": "ssl"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Username",
+            "default": ""
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "from_email": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "From Email",
+            "default": ""
+          },
+          "from_name": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "From Name",
+            "default": ""
+          },
+          "clear_fields": {
+            "items": {
+              "type": "string",
+              "const": "password"
+            },
+            "type": "array",
+            "title": "Clear Fields"
+          }
+        },
+        "type": "object",
+        "title": "SmtpConfigUpdateRequest"
+      },
+      "SmtpTestRequest": {
+        "properties": {
+          "to_email": {
+            "type": "string",
+            "format": "email",
+            "title": "To Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to_email"
+        ],
+        "title": "SmtpTestRequest"
+      },
+      "SmtpTestResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "db",
+              "env",
+              "none"
+            ],
+            "title": "Source",
+            "default": "none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "SmtpTestResponse"
       },
       "SseTicketResponse": {
         "properties": {

@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from app.core.config import get_settings
 
 ENDPOINT_FERNET_INFO = b"taskdeck-endpoint-fernet-v1"
+SMTP_FERNET_INFO = b"taskdeck-smtp-fernet-v1"
 CARD_HMAC_INFO = b"taskdeck-card-hmac-v1"
 EMAIL_OTP_HMAC_INFO = b"taskdeck-email-otp-v1"
 
@@ -43,6 +44,28 @@ def _derive_subkey(master_secret: str, info: bytes) -> bytes:
 def get_endpoint_fernet(secret_key: str | None = None) -> Fernet:
     raw = _derive_subkey(_resolve_master_secret(secret_key), ENDPOINT_FERNET_INFO)
     return Fernet(base64.urlsafe_b64encode(raw))
+
+
+def get_smtp_fernet(secret_key: str | None = None) -> Fernet:
+    raw = _derive_subkey(_resolve_master_secret(secret_key), SMTP_FERNET_INFO)
+    return Fernet(base64.urlsafe_b64encode(raw))
+
+
+def encrypt_smtp_secret(plaintext: str | None, *, secret_key: str | None = None) -> str | None:
+    if plaintext is None or plaintext == "":
+        return None
+    token = get_smtp_fernet(secret_key).encrypt(plaintext.encode("utf-8"))
+    return token.decode("ascii")
+
+
+def decrypt_smtp_secret(ciphertext: str | None, *, secret_key: str | None = None) -> DecryptResult:
+    if not ciphertext:
+        return DecryptResult(value=None, degraded=False)
+    try:
+        plain = get_smtp_fernet(secret_key).decrypt(ciphertext.encode("ascii")).decode("utf-8")
+        return DecryptResult(value=plain, degraded=False)
+    except (InvalidToken, ValueError, TypeError):
+        return DecryptResult(value=None, degraded=True)
 
 
 def get_card_hmac_key(secret_key: str | None = None) -> bytes:

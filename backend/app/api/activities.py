@@ -124,6 +124,7 @@ def project_to_item(
         priority_cost=int(project.priority_cost or 0),
         reward_hint=project.reward_hint,
         schedule_hint=project.schedule_hint,
+        mini_program_link=project.mini_program_link,
         min_vip_level=int(project.min_vip_level or 0),
         deadline_at=project.deadline_at,
         status=project.status,

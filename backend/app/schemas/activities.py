@@ -31,6 +31,7 @@ class ActivityItem(BaseModel):
     priority_cost: int
     reward_hint: str
     schedule_hint: str
+    mini_program_link: str | None = None
     min_vip_level: int
     deadline_at: str | None = None
     status: str

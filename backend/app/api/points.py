@@ -68,6 +68,7 @@ TX_TYPE_LABELS: dict[str, str] = {
     "enroll_priority": "活动优先权消耗",
     "enroll_refund": "活动取消退分",
     "activity_reward": "活动开奖奖励",
+    "register_bonus": "新用户注册奖励",
     "admin_adjust": "系统调整",
     "invite_reward": "邀请返利",
 }

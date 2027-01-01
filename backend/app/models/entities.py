@@ -351,6 +351,7 @@ class Project(Base):
     priority_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reward_hint: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     schedule_hint: Mapped[str] = mapped_column(String(64), nullable=False, default="DAILY")
+    mini_program_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     min_vip_level: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     deadline_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 'enabled' | 'disabled'

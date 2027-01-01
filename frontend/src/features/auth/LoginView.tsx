@@ -14,6 +14,7 @@ import {
   Moon,
   Send,
   ShieldCheck,
+  Sparkles,
   Sun,
   UserPlus,
 } from 'lucide-react'
@@ -91,6 +92,8 @@ export function LoginView({ onSuccess }: { onSuccess: (res: TokenResponse) => vo
   const inviteRequired = publicConfigQuery.data?.invite_code_required ?? false
   const smtpConfigured = publicConfigQuery.data?.smtp_configured ?? false
   const passwordMinLen = publicConfigQuery.data?.password_min_length ?? 8
+  const registerBonusEnabled = publicConfigQuery.data?.register_bonus_enabled ?? false
+  const registerBonusPoints = publicConfigQuery.data?.register_bonus_points ?? 0
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return
@@ -658,6 +661,17 @@ export function LoginView({ onSuccess }: { onSuccess: (res: TokenResponse) => vo
           </form>
         ) : (
           <form className="flex flex-col gap-4" onSubmit={handleRegisterSubmit}>
+            {registerBonusEnabled && registerBonusPoints > 0 && (
+              <div className="flex items-center gap-2 rounded-2xl border border-sage/30 bg-sage-soft px-3.5 py-2.5 text-xs font-medium text-sage">
+                <Sparkles className="size-4 shrink-0" />
+                <span>
+                  新用户注册送{' '}
+                  <span className="font-mono font-semibold tabular-nums">
+                    {(registerBonusPoints / 100).toFixed(2)} PTS
+                  </span>
+                </span>
+              </div>
+            )}
             <div>
               <MonoLabel className="mb-1.5 block">EMAIL</MonoLabel>
               <div className="relative">

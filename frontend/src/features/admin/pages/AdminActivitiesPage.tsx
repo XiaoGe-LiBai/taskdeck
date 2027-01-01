@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { AdminActivityItem } from '@/lib/api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, ChevronDown, ChevronRight, Edit3, Plus, Search, Star, Trash2, Users } from 'lucide-react'
+import { Activity, Check, ChevronDown, ChevronRight, Copy, Edit3, Plus, Search, Star, Trash2, Users } from 'lucide-react'
 import {
   adminBulkUpdateActivityStatus,
   adminCreateActivity,
@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { MonoLabel } from '@/components/ui/MonoLabel'
 import { PillButton } from '@/components/ui/PillButton'
 import { extractApiError, unwrapOrThrow } from '@/lib/apiClient'
+import { copyText } from '@/lib/clipboard'
 import { formatPoints, formatTimeShort } from '@/lib/utils'
 import { AdminHeaderActions, AdminLayout } from '@/features/admin/components/AdminLayout'
 import { maskIdentifier, maskSensitiveText, useAdminPrefs } from '@/features/admin/lib/adminPrefs'
@@ -147,6 +148,8 @@ function AdminActivitiesContent() {
   const [featured, setFeatured] = useState(false)
   const [sortOrder, setSortOrder] = useState('0')
   const [description, setDescription] = useState('')
+  const [miniProgramLink, setMiniProgramLink] = useState('')
+  const [copiedMiniId, setCopiedMiniId] = useState<number | null>(null)
 
   const activitiesQuery = useQuery({
     queryKey: ['admin-activities'],
@@ -261,6 +264,7 @@ function AdminActivitiesContent() {
     setFeatured(false)
     setSortOrder('0')
     setDescription('')
+    setMiniProgramLink('')
     setModalOpen(true)
   }
 
@@ -328,6 +332,7 @@ function AdminActivitiesContent() {
     setFeatured(item.featured)
     setSortOrder(String(item.sort_order))
     setDescription(item.description)
+    setMiniProgramLink(item.mini_program_link || '')
     setModalOpen(true)
   }
 
@@ -442,6 +447,7 @@ function AdminActivitiesContent() {
               deadline_at: clearDeadline ? null : parsedDeadline,
               reward_hint: rewardHint.trim(),
               schedule_hint: scheduleHint.trim(),
+              mini_program_link: miniProgramLink.trim() || null,
               status,
               featured,
               sort_order: sOrder,
@@ -476,6 +482,7 @@ function AdminActivitiesContent() {
             deadline_at: parsedDeadline,
             reward_hint: rewardHint.trim(),
             schedule_hint: scheduleHint.trim(),
+            mini_program_link: miniProgramLink.trim() || null,
             status,
             featured,
             sort_order: sOrder,
@@ -744,6 +751,30 @@ function AdminActivitiesContent() {
                                   收益 {item.reward_hint}
                                 </Badge>
                               )}
+                              {item.mini_program_link && (
+                                <button
+                                  type="button"
+                                  title={item.mini_program_link}
+                                  onClick={async () => {
+                                    const res = await copyText(item.mini_program_link || '')
+                                    if (res.ok) {
+                                      setCopiedMiniId(item.id)
+                                      window.setTimeout(() => setCopiedMiniId(null), 1600)
+                                      push('已复制小程序链接', 'sage')
+                                    } else {
+                                      push('复制失败，请手动复制', 'amber')
+                                    }
+                                  }}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-bg/70 px-1.5 py-0.5 font-mono text-[9px] text-ink-muted hover:text-ink cursor-pointer"
+                                >
+                                  {copiedMiniId === item.id ? (
+                                    <Check className="size-2.5 text-sage" />
+                                  ) : (
+                                    <Copy className="size-2.5" />
+                                  )}
+                                  小程序
+                                </button>
+                              )}
                             </div>
                           </td>
                           <td className="min-w-0 overflow-hidden px-3 py-2.5">
@@ -855,6 +886,28 @@ function AdminActivitiesContent() {
                     <Badge tone="violet">{modeLabel(item)}</Badge>
                     {item.min_vip_level > 0 && <Badge tone="amber">VIP{item.min_vip_level}+</Badge>}
                     {item.reward_hint && <Badge tone="amber">收益提示：{item.reward_hint}</Badge>}
+                    {item.mini_program_link && (
+                      <button
+                        type="button"
+                        title={item.mini_program_link}
+                        onClick={async () => {
+                          const res = await copyText(item.mini_program_link || '')
+                          if (res.ok) {
+                            setCopiedMiniId(item.id)
+                            window.setTimeout(() => setCopiedMiniId(null), 1600)
+                            push('已复制小程序链接', 'sage')
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-line bg-bg/70 px-2 py-0.5 font-mono text-[10px] text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        {copiedMiniId === item.id ? (
+                          <Check className="size-3 text-sage" />
+                        ) : (
+                          <Copy className="size-3" />
+                        )}
+                        复制小程序链接
+                      </button>
+                    )}
                   </div>
                   <div className="mt-2.5 flex items-center justify-between font-mono text-xs text-ink-muted">
                     <span>
@@ -1020,6 +1073,21 @@ function AdminActivitiesContent() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="活动说明、注意事项..."
+                  />
+                </div>
+
+                <div>
+                  <FieldLabel
+                    label="小程序链接（可选）"
+                    hint="微信内难搜的小程序可填此处供朋友复制打开（支持多行，每行一个，≤1000字）"
+                  />
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    className={`${ADMIN_TEXTAREA_CLASS} font-mono text-xs`}
+                    value={miniProgramLink}
+                    onChange={(e) => setMiniProgramLink(e.target.value)}
+                    placeholder="#小程序://ioiMALL/73YBI8s51wg6BNw"
                   />
                 </div>
               </div>

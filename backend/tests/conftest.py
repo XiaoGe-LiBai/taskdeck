@@ -14,7 +14,12 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core import db as core_db  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.core.ratelimit import card_redeem_rate_limiter, login_rate_limiter, otp_rate_limiter  # noqa: E402
+from app.core.ratelimit import (  # noqa: E402
+    card_redeem_rate_limiter,
+    login_rate_limiter,
+    otp_rate_limiter,
+    smtp_test_rate_limiter,
+)
 from app.core.scheduler import stop_scheduler  # noqa: E402
 from app.core.security import sse_ticket_manager  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -34,6 +39,7 @@ def reset_runtime_singletons() -> None:
     login_rate_limiter.clear_all()
     otp_rate_limiter.clear_all()
     card_redeem_rate_limiter.clear_all()
+    smtp_test_rate_limiter.clear_all()
     sse_ticket_manager.clear_all()
     qinglong_async._openapi_tokens.clear()
     qinglong_async._web_tokens.clear()

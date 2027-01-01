@@ -49,6 +49,8 @@ class PublicAuthConfigResponse(BaseModel):
     email_otp_enabled: bool = True
     password_min_length: int = 8
     site_name: str = "托管鸭"
+    register_bonus_enabled: bool = False
+    register_bonus_points: int = 0
 
 
 class RefreshRequest(BaseModel):

@@ -310,6 +310,7 @@ class AdminActivityCreateRequest(BaseModel):
     priority_cost: int = Field(default=0, ge=0)
     reward_hint: str = Field(default="", max_length=64)
     schedule_hint: str = Field(default="", max_length=64)
+    mini_program_link: str | None = Field(default=None, max_length=1000)
     min_vip_level: int = Field(default=0, ge=0, le=2)
     deadline_at: str | None = None
     status: Literal["enabled", "disabled"] = "enabled"
@@ -339,6 +340,7 @@ class AdminActivityUpdateRequest(BaseModel):
     priority_cost: int | None = Field(default=None, ge=0)
     reward_hint: str | None = Field(default=None, max_length=64)
     schedule_hint: str | None = Field(default=None, max_length=64)
+    mini_program_link: str | None = Field(default=None, max_length=1000)
     min_vip_level: int | None = Field(default=None, ge=0, le=2)
     deadline_at: str | None = None
     status: Literal["enabled", "disabled"] | None = None
@@ -371,6 +373,7 @@ class AdminActivityItem(BaseModel):
     priority_cost: int
     reward_hint: str
     schedule_hint: str
+    mini_program_link: str | None = None
     min_vip_level: int
     deadline_at: str | None = None
     status: str
@@ -446,6 +449,43 @@ class SystemSettingsUpdateRequest(BaseModel):
             if isinstance(v, list) and any(isinstance(item, bool) for item in v):
                 raise ValueError(f"{k} 数组中不允许包含布尔值")
         return raw
+
+
+class SmtpConfigResponse(BaseModel):
+    enabled: bool = False
+    host: str = ""
+    port: int = 465
+    security: Literal["ssl", "starttls", "none"] = "ssl"
+    username: str = ""
+    has_password: bool = False
+    password_mask: str = ""
+    password_degraded: bool = False
+    from_email: str = ""
+    from_name: str = ""
+    source: Literal["db", "env", "none"] = "none"
+    effective_configured: bool = False
+
+
+class SmtpConfigUpdateRequest(BaseModel):
+    enabled: bool = False
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=465, ge=1, le=65535)
+    security: Literal["ssl", "starttls", "none"] = "ssl"
+    username: str = Field(default="", max_length=255)
+    password: str | None = Field(default=None, max_length=512)
+    from_email: str = Field(default="", max_length=255)
+    from_name: str = Field(default="", max_length=120)
+    clear_fields: list[Literal["password"]] = Field(default_factory=list)
+
+
+class SmtpTestRequest(BaseModel):
+    to_email: NormalizedEmail
+
+
+class SmtpTestResponse(BaseModel):
+    ok: bool = True
+    message: str
+    source: Literal["db", "env", "none"] = "none"
 
 
 # ---------------------------------------------------------------------------
