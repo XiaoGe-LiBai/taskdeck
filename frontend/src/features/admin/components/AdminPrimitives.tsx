@@ -99,6 +99,8 @@ export function AdminModal({
   footer?: React.ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -107,7 +109,7 @@ export function AdminModal({
     document.body.style.overflow = 'hidden'
     const handleKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
-        onClose()
+        onCloseRef.current()
         return
       }
       if (ev.key === 'Tab' && panelRef.current) {
@@ -132,7 +134,7 @@ export function AdminModal({
       window.removeEventListener('keydown', handleKey)
       prevFocused?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open || typeof document === 'undefined') return null
 

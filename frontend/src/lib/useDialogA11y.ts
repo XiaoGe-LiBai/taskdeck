@@ -1,17 +1,20 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 /**
  * Shared accessible modal behavior:
  * - Locks body scroll while open
  * - Dismisses on Escape
  * - Traps Tab / Shift+Tab focus inside panelRef
- * - Restores previously focused element on close
+ * - Restores previously focused element ONLY when modal actually closes
  */
 export function useDialogA11y(
   open: boolean,
   onClose: () => void,
   panelRef: RefObject<HTMLElement | null>,
 ): void {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
     const prevOverflow = document.body.style.overflow
@@ -21,7 +24,7 @@ export function useDialogA11y(
     const handleKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.preventDefault()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (ev.key === 'Tab' && panelRef.current) {
@@ -47,5 +50,5 @@ export function useDialogA11y(
       window.removeEventListener('keydown', handleKey)
       prevFocused?.focus?.()
     }
-  }, [open, onClose, panelRef])
+  }, [open, panelRef])
 }
