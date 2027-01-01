@@ -305,11 +305,12 @@ export function YybQrBindModal({
     }
   }, [open, qrSession, isTerminal, sse.state, applySnapshot])
 
+  const dialogPanelRef = useRef<HTMLDivElement | null>(null)
+  useDialogA11y(open, onClose, dialogPanelRef)
+
   if (!open || typeof document === 'undefined') return null
 
   const meta = QR_STATUS_META[qrStatus]
-  const dialogPanelRef = useRef<HTMLDivElement | null>(null)
-  useDialogA11y(open, onClose, dialogPanelRef)
 
   const isForwarded = qrSession?.channel_forwarded === true
   const effectiveLabel = isForwarded
