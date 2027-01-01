@@ -229,7 +229,7 @@ _CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; "
+    "img-src 'self' data: blob: https://thirdwx.qlogo.cn https://wx.qlogo.cn https://q.qlogo.cn https://q1.qlogo.cn https://q2.qlogo.cn https://q3.qlogo.cn https://q4.qlogo.cn; "
     "font-src 'self' data:; "
     "connect-src 'self'; "
     "object-src 'none'; "

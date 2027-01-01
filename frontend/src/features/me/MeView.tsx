@@ -15,7 +15,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BoundAccountOut, UserProfile } from '@/lib/api/types.gen'
 import {
   authLogoutAll,
@@ -53,6 +53,33 @@ function normalizeScanChannel(ch?: string | null): YybScanChannel {
   if (k === 'yyb' || k === 'appstore') return 'yyb'
   if (k === 'gameassist') return 'gameassist'
   return 'pcmgr'
+}
+
+function BoundAccountAvatar({ src, label }: { src?: string | null; label: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="size-10 shrink-0 rounded-2xl border border-line bg-bg object-cover"
+      />
+    )
+  }
+
+  return (
+    <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-line bg-bg font-mono text-sm font-semibold text-ink">
+      {label.slice(0, 1) || <Smartphone className="size-4" />}
+    </span>
+  )
 }
 
 export function MeView() {
@@ -522,26 +549,23 @@ export function MeView() {
                   : acc.endpoint_status === 'degraded'
                     ? 'rose'
                     : 'neutral'
+              const proxyText =
+                acc.proxy_mode === 'direct'
+                  ? '直连'
+                  : acc.proxy_label || (acc.proxy_mode ? `代理 (${acc.proxy_mode})` : '')
+              const nextRenewalIso = acc.next_refresh_at || acc.credential_expires_at
+              const needsRescan = Boolean(acc.rescan_recommended || acc.renewal_health === 'failing')
               return (
                 <div
                   key={acc.id}
-                  className="flex min-w-0 flex-col justify-between gap-3 rounded-[20px] border border-line bg-white/85 p-4"
+                  className="flex min-w-0 flex-col justify-between gap-3 rounded-[20px] border border-line bg-surface p-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      {acc.avatar ? (
-                        <img
-                          src={acc.avatar}
-                          alt={acc.nickname || acc.external_ref}
-                          className="size-10 shrink-0 rounded-2xl border border-line object-cover"
-                        />
-                      ) : (
-                        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-bg font-mono text-sm font-semibold text-ink">
-                          {(acc.nickname || acc.external_ref).slice(0, 1) || (
-                            <Smartphone className="size-4" />
-                          )}
-                        </span>
-                      )}
+                      <BoundAccountAvatar
+                        src={acc.avatar}
+                        label={acc.nickname || acc.external_ref}
+                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-semibold text-ink">
@@ -550,9 +574,22 @@ export function MeView() {
                           <Badge tone={st.tone} dot>
                             {st.label}
                           </Badge>
+                          {needsRescan && (
+                            <Badge tone="amber" className="px-1.5 py-0 text-[10px]">
+                              建议重扫
+                            </Badge>
+                          )}
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
-                          UID: {acc.external_ref}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-ink-muted">
+                          <span className="truncate">
+                            {/^\d+$/.test(acc.external_ref) ? 'ID' : 'OpenID'}: {acc.external_ref}
+                          </span>
+                          {acc.yyb_id != null && (
+                            <span className="text-[10px] text-ink-faint">ID {acc.yyb_id}</span>
+                          )}
+                          {proxyText && (
+                            <span className="text-[10px] text-ink-faint">· {proxyText}</span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -578,6 +615,14 @@ export function MeView() {
                         {acc.last_refresh_at ? formatTimeShort(acc.last_refresh_at) : formatTimeShort(acc.updated_at)}
                       </span>
                     </div>
+                    {nextRenewalIso && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-muted">下次续期</span>
+                        <span className="font-mono text-ink-faint">
+                          {formatTimeShort(nextRenewalIso)}
+                        </span>
+                      </div>
+                    )}
                     {acc.last_keepalive_message && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-ink-muted">保活结果</span>

@@ -2235,6 +2235,17 @@ export const BoundAccountOutSchema = {
             type: 'string',
             title: 'External Ref'
         },
+        yyb_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Yyb Id'
+        },
         nickname: {
             type: 'string',
             title: 'Nickname'
@@ -2247,6 +2258,48 @@ export const BoundAccountOutSchema = {
         avatar: {
             type: 'string',
             title: 'Avatar',
+            default: ''
+        },
+        proxy_mode: {
+            type: 'string',
+            title: 'Proxy Mode',
+            default: ''
+        },
+        proxy_label: {
+            type: 'string',
+            title: 'Proxy Label',
+            default: ''
+        },
+        next_refresh_at: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Next Refresh At'
+        },
+        credential_expires_at: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credential Expires At'
+        },
+        rescan_recommended: {
+            type: 'boolean',
+            title: 'Rescan Recommended',
+            default: false
+        },
+        renewal_health: {
+            type: 'string',
+            title: 'Renewal Health',
             default: ''
         },
         status: {

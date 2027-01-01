@@ -1410,6 +1410,10 @@ export type BoundAccountOut = {
      */
     external_ref: string;
     /**
+     * Yyb Id
+     */
+    yyb_id?: number | null;
+    /**
      * Nickname
      */
     nickname: string;
@@ -1421,6 +1425,30 @@ export type BoundAccountOut = {
      * Avatar
      */
     avatar?: string;
+    /**
+     * Proxy Mode
+     */
+    proxy_mode?: string;
+    /**
+     * Proxy Label
+     */
+    proxy_label?: string;
+    /**
+     * Next Refresh At
+     */
+    next_refresh_at?: string | null;
+    /**
+     * Credential Expires At
+     */
+    credential_expires_at?: string | null;
+    /**
+     * Rescan Recommended
+     */
+    rescan_recommended?: boolean;
+    /**
+     * Renewal Health
+     */
+    renewal_health?: string;
     /**
      * Status
      */

@@ -17,9 +17,16 @@ class BoundAccountOut(BaseModel):
     channel: Literal["yyb", "qinglong"]
     login_channel: str = ""
     external_ref: str
+    yyb_id: int | None = None
     nickname: str
     remark: str = ""
     avatar: str = ""
+    proxy_mode: str = ""
+    proxy_label: str = ""
+    next_refresh_at: str | None = None
+    credential_expires_at: str | None = None
+    rescan_recommended: bool = False
+    renewal_health: str = ""
     status: Literal["active", "expired", "disabled"]
     last_refresh_at: str | None = None
     last_keepalive_message: str = ""

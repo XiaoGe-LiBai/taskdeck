@@ -61,12 +61,27 @@ def _to_bound_account_out(
     enrolled_projects_count: int = 0,
 ) -> BoundAccountOut:
     meta = _safe_meta(row.meta_json)
-    login_channel = str(meta.get("login_channel") or meta.get("effective_channel") or "").strip()
-    avatar = str(meta.get("avatar") or meta.get("headimgurl") or "").strip()
+    login_channel = str(
+        meta.get("login_channel") or meta.get("scan_product") or meta.get("effective_channel") or ""
+    ).strip()
+    avatar, _ = yyb_async.normalize_avatar_url(meta.get("avatar") or meta.get("headimgurl"))
     last_refresh_at = str(meta["last_refresh_at"]) if meta.get("last_refresh_at") else None
     last_keepalive_message = str(meta.get("last_keepalive_message") or "").strip()
     raw_ok = meta.get("last_keepalive_ok")
     last_keepalive_ok = bool(raw_ok) if isinstance(raw_ok, bool) else None
+    raw_yyb_id = meta.get("id")
+    yyb_id: int | None = None
+    if raw_yyb_id is not None:
+        try:
+            yyb_id = int(raw_yyb_id)
+        except (TypeError, ValueError):
+            yyb_id = None
+    proxy_mode = str(meta.get("proxy_mode") or "").strip().lower()
+    proxy_label = str(meta.get("proxy_label") or meta.get("proxy_type") or "").strip()
+    next_refresh_at = _epoch_to_iso(meta.get("next_refresh_at"))
+    credential_expires_at = _epoch_to_iso(meta.get("credential_expires_at"))
+    rescan_recommended = bool(meta.get("rescan_recommended"))
+    renewal_health = str(meta.get("renewal_health") or "").strip().lower()
     return BoundAccountOut(
         id=row.id,
         user_id=row.user_id,
@@ -76,9 +91,16 @@ def _to_bound_account_out(
         channel=row.channel,  # type: ignore[arg-type]
         login_channel=login_channel,
         external_ref=row.external_ref,
+        yyb_id=yyb_id,
         nickname=row.nickname,
         remark=row.remark or "",
         avatar=avatar,
+        proxy_mode=proxy_mode,
+        proxy_label=proxy_label,
+        next_refresh_at=next_refresh_at,
+        credential_expires_at=credential_expires_at,
+        rescan_recommended=rescan_recommended,
+        renewal_health=renewal_health,
         status=row.status,  # type: ignore[arg-type]
         last_refresh_at=last_refresh_at,
         last_keepalive_message=last_keepalive_message,
@@ -170,17 +192,26 @@ def _persist_account_refresh(
         meta["last_keepalive_ok"] = ok
         meta["last_keepalive_message"] = message[:240]
         if upstream_data:
-            for k in ("nickname", "remark", "alias", "avatar", "headimgurl", "uin", "openid"):
-                if upstream_data.get(k) is not None and str(upstream_data.get(k)).strip():
-                    meta[k] = upstream_data.get(k)
-            if meta.get("headimgurl") and not meta.get("avatar"):
-                meta["avatar"] = meta["headimgurl"]
-            new_nick = str(
-                upstream_data.get("remark")
-                or upstream_data.get("alias")
-                or upstream_data.get("nickname")
-                or ""
-            ).strip()
+            extracted_meta = yyb_async.extract_account_metadata(upstream_data)
+            meta.update(extracted_meta)
+            # In-place migrate legacy numeric row ID external_ref (e.g. "2") to canonical OpenID ("pcmgr:...")
+            upstream_openid = str(upstream_data.get("openid") or "").strip()
+            if (
+                acct.channel == "yyb"
+                and upstream_openid
+                and acct.external_ref != upstream_openid
+                and acct.external_ref.isdigit()
+            ):
+                conflict = db.scalar(
+                    select(UserBoundAccount.id).where(
+                        UserBoundAccount.channel == "yyb",
+                        UserBoundAccount.external_ref == upstream_openid,
+                        UserBoundAccount.id != acct.id,
+                    )
+                )
+                if conflict is None:
+                    acct.external_ref = upstream_openid
+            new_nick = yyb_async.pick_account_nickname(upstream_data, "")
             if new_nick:
                 acct.nickname = new_nick[:120]
         acct.status = "active" if ok else "expired"
@@ -508,15 +539,14 @@ def _upsert_yyb_accounts_for_admin(
                 continue
             seen_refs.add(external_ref)
 
-            nickname = _pick_yyb_nickname(raw, external_ref)
+            nickname = yyb_async.pick_account_nickname(raw, external_ref)
             scan_product = str(
                 raw.get("scan_product") or raw.get("product") or raw.get("channel") or "pcmgr"
             ).strip().lower()
             raw_status = str(raw.get("status") or "").strip().lower()
             is_alive = raw_status in ("alive", "active", "online", "ok")
             mapped_status = "active" if is_alive else "expired"
-            raw_avatar = str(raw.get("avatar") or raw.get("headimgurl") or "").strip()
-            safe_avatar = raw_avatar if raw_avatar.startswith(("http://", "https://")) else ""
+            extracted_meta = yyb_async.extract_account_metadata(raw)
             last_checked_iso = (
                 _epoch_to_iso(raw.get("last_checked_at"))
                 or _epoch_to_iso(raw.get("updated_at"))
@@ -530,18 +560,36 @@ def _upsert_yyb_accounts_for_admin(
                     UserBoundAccount.external_ref == external_ref,
                 )
             )
+            # In-place reconcile legacy numeric ID row (e.g. external_ref="2") with canonical OpenID
+            if existing is None and raw.get("id") is not None:
+                legacy_ref = str(raw.get("id")).strip()
+                if legacy_ref and legacy_ref != external_ref:
+                    legacy_row = db.scalar(
+                        select(UserBoundAccount).where(
+                            UserBoundAccount.user_id == admin_user_id,
+                            UserBoundAccount.channel == "yyb",
+                            UserBoundAccount.endpoint_id == endpoint_id,
+                            UserBoundAccount.external_ref == legacy_ref,
+                        )
+                    )
+                    if legacy_row is not None:
+                        conflict = db.scalar(
+                            select(UserBoundAccount.id).where(
+                                UserBoundAccount.channel == "yyb",
+                                UserBoundAccount.external_ref == external_ref,
+                                UserBoundAccount.id != legacy_row.id,
+                            )
+                        )
+                        if conflict is None:
+                            legacy_row.external_ref = external_ref
+                            existing = legacy_row
+
             if existing is not None:
                 if existing.user_id != admin_user_id:
                     skipped += 1
                     continue
                 prev_meta = _safe_meta(existing.meta_json)
-                for k in ("id", "uin", "openid", "nickname", "remark", "alias", "scan_product", "credential_expires_at", "rescan_recommended"):
-                    if raw.get(k) is not None:
-                        prev_meta[k] = raw.get(k)
-                if raw_avatar and not safe_avatar:
-                    prev_meta["avatar_path"] = raw_avatar
-                if safe_avatar:
-                    prev_meta["avatar"] = safe_avatar
+                prev_meta.update(extracted_meta)
                 prev_meta["login_channel"] = scan_product
                 prev_meta["effective_channel"] = scan_product
                 prev_meta["last_refresh_at"] = last_checked_iso
@@ -559,15 +607,7 @@ def _upsert_yyb_accounts_for_admin(
                 except AppError:
                     skipped += 1
                     continue
-                meta_dict: dict = {
-                    k: raw.get(k)
-                    for k in ("id", "uin", "openid", "nickname", "remark", "alias", "scan_product", "credential_expires_at", "rescan_recommended")
-                    if raw.get(k) is not None
-                }
-                if raw_avatar and not safe_avatar:
-                    meta_dict["avatar_path"] = raw_avatar
-                if safe_avatar:
-                    meta_dict["avatar"] = safe_avatar
+                meta_dict: dict = dict(extracted_meta)
                 meta_dict["login_channel"] = scan_product
                 meta_dict["effective_channel"] = scan_product
                 meta_dict["last_refresh_at"] = last_checked_iso

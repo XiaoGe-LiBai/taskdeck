@@ -487,17 +487,78 @@ async def _request(
 
 
 def extract_account_ref(account: dict[str, Any]) -> str:
-    """Extract canonical YYB account ref (`id`/`uin`/`openid` ONLY — NEVER `wxid`)."""
-    for key in ("id", "uin", "openid"):
+    """Extract canonical YYB account ref (`openid` > `uin` > `id` — NEVER `wxid`)."""
+    for key in ("openid", "uin", "id"):
         val = account.get(key)
         if val is not None and str(val).strip():
             return str(val).strip()
     raise YybError(
-        "应用宝账号缺少有效标识（id/uin/openid）",
+        "应用宝账号缺少有效标识（openid/uin/id）",
         code="YYB_INVALID_ACCOUNT",
         status_code=502,
         mark_degraded=False,
     )
+
+
+def normalize_avatar_url(raw: Any) -> tuple[str, str]:
+    """Return (safe_external_url, relative_path); upgrades http qlogo URLs to https."""
+    text = str(raw or "").strip()
+    if not text:
+        return "", ""
+    lower = text.lower()
+    if lower.startswith("https://"):
+        return text, ""
+    if lower.startswith("http://"):
+        if "qlogo.cn/" in lower:
+            return "https://" + text[len("http://") :], ""
+        return text, ""
+    return "", text
+
+
+def pick_account_nickname(account: dict[str, Any], fallback_ref: str) -> str:
+    """Extract readable nickname, stripping fullwidth/NBSP-only WeChat whitespace."""
+    for key in ("remark", "alias", "nickname"):
+        raw = account.get(key)
+        if raw is None:
+            continue
+        cleaned = str(raw).strip().replace("\u3000", "").replace("\xa0", "").strip()
+        if cleaned:
+            return str(raw).strip()[:120]
+    return fallback_ref[:120]
+
+
+_YYB_META_FIELDS = (
+    "id",
+    "uin",
+    "openid",
+    "nickname",
+    "remark",
+    "alias",
+    "scan_product",
+    "product",
+    "credential_expires_at",
+    "next_refresh_at",
+    "rescan_recommended",
+    "renewal_health",
+    "proxy_mode",
+    "proxy_type",
+    "proxy_label",
+)
+
+
+def extract_account_metadata(account: dict[str, Any]) -> dict[str, Any]:
+    """Extract normalized YYB-Go-Enhanced metadata dict from an upstream account payload."""
+    meta: dict[str, Any] = {}
+    for k in _YYB_META_FIELDS:
+        if account.get(k) is not None:
+            meta[k] = account.get(k)
+    raw_avatar = account.get("avatar") or account.get("headimgurl")
+    safe_url, rel_path = normalize_avatar_url(raw_avatar)
+    if safe_url:
+        meta["avatar"] = safe_url
+    elif rel_path:
+        meta["avatar_path"] = rel_path
+    return meta
 
 
 # ---------------------------------------------------------------------------

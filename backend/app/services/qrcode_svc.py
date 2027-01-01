@@ -648,12 +648,7 @@ async def poll_qr_status(
                 )
                 raise _map_yyb_error(exc) from exc
 
-            nickname = str(
-                acc.get("remark")
-                or acc.get("alias")
-                or acc.get("nickname")
-                or f"YYB-{external_ref}"
-            ).strip()[:120]
+            nickname = yyb_async.pick_account_nickname(acc, f"YYB-{external_ref}")
             def _load_meta_from_sess(db) -> tuple[str, str, str, bool]:
                 s = db.get(QrSession, session_id)
                 if s is not None:
@@ -667,15 +662,10 @@ async def poll_qr_status(
                 return sc, ec, "container_default", False
 
             scan_ch, eff_ch, ch_mode, ch_forwarded = await run_in_db(_load_meta_from_sess)
-            meta_dict = {
-                k: acc.get(k)
-                for k in ("id", "uin", "openid", "nickname", "remark", "alias", "avatar", "headimgurl")
-                if acc.get(k) is not None
-            }
-            if meta_dict.get("headimgurl") and not meta_dict.get("avatar"):
-                meta_dict["avatar"] = meta_dict["headimgurl"]
-            meta_dict["login_channel"] = eff_ch if ch_forwarded and eff_ch else scan_ch
-            meta_dict["effective_channel"] = eff_ch
+            meta_dict = yyb_async.extract_account_metadata(acc)
+            upstream_ch = str(acc.get("scan_product") or acc.get("product") or acc.get("channel") or "").strip().lower()
+            meta_dict["login_channel"] = upstream_ch or (eff_ch if ch_forwarded and eff_ch else scan_ch)
+            meta_dict["effective_channel"] = upstream_ch or eff_ch
             meta_dict["channel_mode"] = ch_mode
             meta_dict["channel_forwarded"] = ch_forwarded
             meta_dict["last_refresh_at"] = utc_iso()
@@ -749,6 +739,21 @@ async def poll_qr_status(
                             UserBoundAccount.external_ref == external_ref,
                         )
                     )
+                    # Reconcile legacy numeric row-ID external_ref (e.g. "2") in-place to canonical OpenID
+                    if existing_acct is None and acc.get("id") is not None:
+                        legacy_ref = str(acc.get("id")).strip()
+                        if legacy_ref and legacy_ref != external_ref:
+                            legacy_acct = db.scalar(
+                                select(UserBoundAccount).where(
+                                    UserBoundAccount.user_id == user_id,
+                                    UserBoundAccount.endpoint_id == ep_id,
+                                    UserBoundAccount.channel == "yyb",
+                                    UserBoundAccount.external_ref == legacy_ref,
+                                )
+                            )
+                            if legacy_acct is not None:
+                                legacy_acct.external_ref = external_ref
+                                existing_acct = legacy_acct
                     if existing_acct is not None:
                         if existing_acct.user_id != user_id:
                             err_msg = "该应用宝账号已被其他用户绑定，禁止覆盖"
