@@ -692,7 +692,7 @@ function AdminActivitiesContent() {
           <>
             <Card className="hidden overflow-hidden p-0 md:block">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1120px] table-fixed text-left text-xs">
+                <table className="w-full min-w-[1040px] table-fixed text-left text-xs">
                   <thead>
                     <tr className="border-b border-line bg-bg/50 text-ink-muted">
                       <th className="w-10 px-3 py-2.5">
@@ -703,22 +703,24 @@ function AdminActivitiesContent() {
                           aria-label="全选当前列表"
                         />
                       </th>
-                      <th className="w-[27%] px-3 py-2.5 font-medium">活动名称 / Key</th>
-                      <th className="w-[21%] px-3 py-2.5 font-medium">类型与节点</th>
-                      <th className="w-[10%] px-3 py-2.5 font-medium">费用 (PTS)</th>
-                      <th className="w-[11%] px-3 py-2.5 font-medium">报名 / 截止</th>
-                      <th className="w-[100px] px-3 py-2.5 font-medium">状态</th>
-                      <th className="w-[220px] px-3 py-2.5 text-right font-medium">操作</th>
+                      <th className="w-[22%] px-3 py-2.5 font-medium">活动名称 / Key</th>
+                      <th className="w-[20%] px-3 py-2.5 font-medium">类型与节点</th>
+                      <th className="w-[9%] px-3 py-2.5 font-medium">费用 (PTS)</th>
+                      <th className="w-[10%] px-3 py-2.5 font-medium">报名 / 截止</th>
+                      <th className="w-[96px] px-3 py-2.5 font-medium">状态</th>
+                      <th className="w-[280px] px-3 py-2.5 text-right font-medium">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {filteredItems.map((item) => {
                       const ep = item.endpoint_id ? endpointMap.get(item.endpoint_id) : undefined
+                      const qlEp = item.ql_endpoint_id ? endpointMap.get(item.ql_endpoint_id) : undefined
+                      const panelLabel = qlEp?.kind === 'daidai' ? '呆呆' : '青龙'
                       const envText = (item.env_name || '').trim()
                       const isYyb = item.channel === 'yyb' || item.bind_type === 'yyb_qr'
                       const modeShort = isYyb
                         ? item.ql_endpoint_id && envText
-                          ? `YYB扫码 → 青龙 ${item.ql_sync_mode === 'env' ? 'ENV' : 'CONFIG'}`
+                          ? `YYB扫码 → ${panelLabel} ${item.ql_sync_mode === 'task' ? 'TASK' : item.ql_sync_mode === 'env' ? 'ENV' : 'CONFIG'}`
                           : 'YYB扫码'
                         : item.bind_type === 'config'
                           ? '青龙 CONFIG'
@@ -820,16 +822,16 @@ function AdminActivitiesContent() {
                               {item.deadline_at ? formatTimeShort(item.deadline_at) : '长期'}
                             </div>
                           </td>
-                          <td className="w-[100px] min-w-[100px] px-3 py-2.5 whitespace-nowrap">
+                          <td className="w-[96px] px-3 py-2.5 whitespace-nowrap">
                             <StatusBadge status={item.status} />
                           </td>
-                          <td className="w-[260px] min-w-[260px] px-3 py-2.5 whitespace-nowrap">
+                          <td className="w-[280px] px-3 py-2.5 whitespace-nowrap">
                             <div className="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
                               {item.ql_sync_mode === 'task' && item.ql_endpoint_id && (
                                 <PillButton
                                   size="sm"
                                   variant="secondary"
-                                  className="shrink-0 whitespace-nowrap px-2.5"
+                                  className="shrink-0 whitespace-nowrap px-2 text-[11px]"
                                   disabled={runTaskMutation.isPending}
                                   onClick={() => runTaskMutation.mutate(item.id)}
                                   title="同步最新已选账号到面板前置脚本并立即触发运行一次"
@@ -841,7 +843,7 @@ function AdminActivitiesContent() {
                               <PillButton
                                 size="sm"
                                 variant="secondary"
-                                className="shrink-0 whitespace-nowrap px-2.5"
+                                className="shrink-0 whitespace-nowrap px-2 text-[11px]"
                                 onClick={() => setEnrollmentsTarget(item)}
                               >
                                 <Users className="size-3" />
@@ -850,7 +852,7 @@ function AdminActivitiesContent() {
                               <PillButton
                                 size="sm"
                                 variant="secondary"
-                                className="shrink-0 whitespace-nowrap px-2.5"
+                                className="shrink-0 whitespace-nowrap px-2 text-[11px]"
                                 onClick={() => openEdit(item)}
                               >
                                 <Edit3 className="size-3" />
@@ -859,7 +861,7 @@ function AdminActivitiesContent() {
                               <PillButton
                                 size="sm"
                                 variant="danger"
-                                className="shrink-0 whitespace-nowrap px-2.5"
+                                className="shrink-0 whitespace-nowrap px-2 text-[11px]"
                                 disabled={deleteMutation.isPending}
                                 onClick={() => {
                                   if (item.enrolled_count > 0) {
