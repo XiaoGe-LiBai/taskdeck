@@ -301,17 +301,124 @@ async def refresh_my_account(
     )
 
 
-def _unbind_my_account_sync(
+def cascade_remove_account_enrollments(
+    db: Session,
     account_id: int,
-    user_id: int,
+    owner_user: User,
+    *,
+    reason_label: str = "解绑账号",
 ) -> tuple[int, list[int]]:
-    """Delete bound account, release 1 slot, update/cancel multi-account enrollments, return affected project IDs."""
+    """Remove a bound account from all active enrollments of owner_user, refund pre-deadline, and return (cancelled_count, affected_project_ids)."""
     from app.api.notifications import push_notification
 
     affected_project_ids: list[int] = []
     seen_pids: set[int] = set()
     cancelled_count = 0
 
+    enrollments = db.scalars(
+        select(ProjectEnrollment).where(
+            ProjectEnrollment.user_id == owner_user.id,
+            ProjectEnrollment.status == "enrolled",
+        )
+    ).all()
+
+    now = utc_now()
+    now_ts = utc_iso(now)
+    for enr in enrollments:
+        prefs: dict = {}
+        if enr.preferences_json:
+            try:
+                parsed = json.loads(enr.preferences_json)
+                if isinstance(parsed, dict):
+                    prefs = parsed
+            except Exception:
+                prefs = {}
+
+        raw_ids = prefs.get("bound_account_ids")
+        selected_ids: list[int] = []
+        if isinstance(raw_ids, list):
+            for x in raw_ids:
+                if isinstance(x, int) and x not in selected_ids:
+                    selected_ids.append(x)
+        if not selected_ids and enr.bound_account_id is not None:
+            selected_ids = [int(enr.bound_account_id)]
+
+        if account_id not in selected_ids and enr.bound_account_id != account_id:
+            continue
+
+        project = db.get(Project, enr.project_id)
+        if project is not None:
+            from app.api.activities import ensure_activity_not_running
+
+            ensure_activity_not_running(db, project)
+            if project.id not in seen_pids:
+                seen_pids.add(project.id)
+                affected_project_ids.append(project.id)
+
+        remaining = [aid for aid in selected_ids if aid != account_id]
+        if remaining:
+            prefs["bound_account_ids"] = remaining
+            enr.bound_account_id = remaining[0]
+            enr.preferences_json = json.dumps(prefs, ensure_ascii=False)
+            enr.updated_at = now_ts
+            continue
+
+        if project is not None:
+            deadline = parse_utc_iso(project.deadline_at)
+            pre_deadline = deadline is None or now <= deadline
+            if pre_deadline:
+                refunded, refund_tx = refund_enrollment_atomic(
+                    db, enr.id, owner_user, project_name=project.name
+                )
+                if refunded > 0:
+                    bal = (
+                        int(refund_tx.balance_after)
+                        if refund_tx is not None
+                        else int(owner_user.points_balance or 0)
+                    )
+                    push_notification(
+                        db,
+                        owner_user.id,
+                        kind="points",
+                        title="活动取消退分到账",
+                        body=f"{reason_label}级联取消「{project.name}」，已退回 +{refunded / 100:.2f} PTS（余额 {bal / 100:.2f} PTS）。",
+                        ref_id=f"refund:{enr.id}",
+                    )
+            else:
+                db.execute(
+                    update(ProjectEnrollment)
+                    .where(
+                        ProjectEnrollment.id == enr.id,
+                        ProjectEnrollment.status == "enrolled",
+                    )
+                    .values(status="cancelled", updated_at=now_ts)
+                )
+            db.execute(
+                update(Project)
+                .where(Project.id == project.id)
+                .values(
+                    enrolled_count=case(
+                        (Project.enrolled_count > 0, Project.enrolled_count - 1),
+                        else_=0,
+                    )
+                )
+            )
+        else:
+            db.execute(
+                update(ProjectEnrollment)
+                .where(ProjectEnrollment.id == enr.id)
+                .values(status="cancelled", updated_at=now_ts)
+            )
+        cancelled_count += 1
+
+    return cancelled_count, affected_project_ids
+
+
+def _unbind_my_account_sync(
+    account_id: int,
+    user_id: int,
+) -> tuple[int, list[int]]:
+    """Delete bound account, release 1 slot, update/cancel multi-account enrollments, return affected project IDs."""
     with core_db.SessionLocal() as db, atomic_write_tx(db):
         user = db.get(User, user_id)
         if not user:
@@ -321,103 +428,9 @@ def _unbind_my_account_sync(
         if acct is None or acct.user_id != user_id:
             raise AppError(404, "BOUND_ACCOUNT_NOT_FOUND", "托管账号不存在或无权解绑")
 
-        enrollments = db.scalars(
-            select(ProjectEnrollment).where(
-                ProjectEnrollment.user_id == user_id,
-                ProjectEnrollment.status == "enrolled",
-            )
-        ).all()
-
-        now = utc_now()
-        now_ts = utc_iso(now)
-        for enr in enrollments:
-            prefs: dict = {}
-            if enr.preferences_json:
-                try:
-                    parsed = json.loads(enr.preferences_json)
-                    if isinstance(parsed, dict):
-                        prefs = parsed
-                except Exception:
-                    prefs = {}
-
-            raw_ids = prefs.get("bound_account_ids")
-            selected_ids: list[int] = []
-            if isinstance(raw_ids, list):
-                for x in raw_ids:
-                    if isinstance(x, int) and x not in selected_ids:
-                        selected_ids.append(x)
-            if not selected_ids and enr.bound_account_id is not None:
-                selected_ids = [int(enr.bound_account_id)]
-
-            if account_id not in selected_ids and enr.bound_account_id != account_id:
-                continue
-
-            project = db.get(Project, enr.project_id)
-            if project is not None:
-                from app.api.activities import ensure_activity_not_running
-
-                ensure_activity_not_running(db, project)
-                if project.id not in seen_pids:
-                    seen_pids.add(project.id)
-                    affected_project_ids.append(project.id)
-
-            remaining = [aid for aid in selected_ids if aid != account_id]
-            if remaining:
-                # Secondary account removed or primary promoted — keep enrollment active!
-                prefs["bound_account_ids"] = remaining
-                enr.bound_account_id = remaining[0]
-                enr.preferences_json = json.dumps(prefs, ensure_ascii=False)
-                enr.updated_at = now_ts
-                continue
-
-            # No remaining bound accounts on this enrollment -> cascade cancel & refund if pre-deadline
-            if project is not None:
-                deadline = parse_utc_iso(project.deadline_at)
-                pre_deadline = deadline is None or now <= deadline
-                if pre_deadline:
-                    refunded, refund_tx = refund_enrollment_atomic(
-                        db, enr.id, user, project_name=project.name
-                    )
-                    if refunded > 0:
-                        bal = (
-                            int(refund_tx.balance_after)
-                            if refund_tx is not None
-                            else int(user.points_balance or 0)
-                        )
-                        push_notification(
-                            db,
-                            user_id,
-                            kind="points",
-                            title="活动取消退分到账",
-                            body=f"解绑账号级联取消「{project.name}」，已退回 +{refunded / 100:.2f} PTS（余额 {bal / 100:.2f} PTS）。",
-                            ref_id=f"refund:{enr.id}",
-                        )
-                else:
-                    db.execute(
-                        update(ProjectEnrollment)
-                        .where(
-                            ProjectEnrollment.id == enr.id,
-                            ProjectEnrollment.status == "enrolled",
-                        )
-                        .values(status="cancelled", updated_at=now_ts)
-                    )
-                db.execute(
-                    update(Project)
-                    .where(Project.id == project.id)
-                    .values(
-                        enrolled_count=case(
-                            (Project.enrolled_count > 0, Project.enrolled_count - 1),
-                            else_=0,
-                        )
-                    )
-                )
-            else:
-                db.execute(
-                    update(ProjectEnrollment)
-                    .where(ProjectEnrollment.id == enr.id)
-                    .values(status="cancelled", updated_at=now_ts)
-                )
-            cancelled_count += 1
+        cancelled_count, affected_project_ids = cascade_remove_account_enrollments(
+            db, account_id, user, reason_label="解绑账号"
+        )
 
         res = db.execute(
             delete(UserBoundAccount).where(
@@ -531,6 +544,8 @@ def _upsert_yyb_accounts_for_admin(
     admin_user_id: int,
     endpoint_id: int,
     upstream_accounts: list[dict],
+    *,
+    import_unbound: bool = False,
 ) -> tuple[int, int, int, int]:
     imported = 0
     updated = 0
@@ -619,6 +634,9 @@ def _upsert_yyb_accounts_for_admin(
                 existing.updated_at = now_ts
                 updated += 1
             else:
+                if not import_unbound:
+                    skipped += 1
+                    continue
                 try:
                     allocate_slot_atomic(db, admin_user_id, eff_slots)
                 except AppError:
@@ -676,6 +694,7 @@ def _upsert_yyb_accounts_for_admin(
 async def sync_my_yyb_accounts(
     request: Request,
     endpoint_id: int | None = None,
+    import_unbound: bool = False,
     user: User = Depends(get_current_user_async),
 ) -> SyncYybAccountsResponse:
     if user.role != "admin":
@@ -701,6 +720,7 @@ async def sync_my_yyb_accounts(
             user.id,
             ep_id,
             upstream,
+            import_unbound=import_unbound,
         )
         total_imported += imp
         total_updated += upd
@@ -712,6 +732,8 @@ async def sync_my_yyb_accounts(
         parts.append(f"标记离线 {total_offline}")
     if total_skipped:
         parts.append(f"跳过 {total_skipped}")
+
+    await qinglong_async.sync_yyb_account_names_to_ql(None, client=http_client)
 
     return SyncYybAccountsResponse(
         ok=True,
@@ -810,6 +832,7 @@ async def update_bound_account_remark(
     try:
         await yyb_async.set_remark(ep_id, external_ref, remark, client=http_client)
     except YybError:
+        await qinglong_async.sync_yyb_account_names_to_ql(None, client=http_client)
         return UpdateBoundAccountRemarkResponse(
             ok=True,
             synced_to_upstream=False,
@@ -820,6 +843,7 @@ async def update_bound_account_remark(
     out, _, _, _ = await run_in_threadpool(
         _save_remark_local, account_id, user.id, user.role, remark, synced_upstream=True
     )
+    await qinglong_async.sync_yyb_account_names_to_ql(None, client=http_client)
     return UpdateBoundAccountRemarkResponse(
         ok=True,
         synced_to_upstream=True,

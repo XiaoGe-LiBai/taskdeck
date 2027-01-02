@@ -615,3 +615,61 @@ class AuditLogListResponse(BaseModel):
     total: int
     page: int
     size: int
+
+
+# ---------------------------------------------------------------------------
+# Admin YYB Bound Account Pool (assign / transfer / unbind / rebind-link)
+# ---------------------------------------------------------------------------
+
+
+class AdminYybAccountItem(BaseModel):
+    state: Literal["unbound", "bound", "missing"]
+    account_id: int | None = None
+    endpoint_id: int
+    endpoint_name: str = ""
+    endpoint_status: str = "standby"
+    external_ref: str
+    yyb_id: int | None = None
+    nickname: str = ""
+    remark: str = ""
+    avatar: str = ""
+    login_channel: str = "pcmgr"
+    upstream_status: str = ""
+    owner_user_id: int | None = None
+    owner_email: str = ""
+    owner_nickname: str = ""
+    enrolled_projects_count: int = 0
+    local_status: str = ""
+    updated_at: str = ""
+
+
+class AdminYybAccountListResponse(BaseModel):
+    items: list[AdminYybAccountItem] = Field(default_factory=list)
+    total: int = 0
+    counts: dict[str, int] = Field(default_factory=dict)
+    upstream_errors: list[str] = Field(default_factory=list)
+
+
+class AdminAssignYybAccountRequest(BaseModel):
+    endpoint_id: int
+    external_ref: str = Field(..., min_length=1, max_length=128)
+    target_user_id: int
+    nickname: str = Field(default="", max_length=120)
+    remark: str = Field(default="", max_length=100)
+    login_channel: str = Field(default="pcmgr", max_length=32)
+    yyb_id: int | None = None
+    avatar: str = Field(default="", max_length=500)
+    force_slot: bool = False
+
+
+class AdminTransferYybAccountRequest(BaseModel):
+    target_user_id: int
+    force_slot: bool = False
+
+
+class AdminYybAccountActionResponse(BaseModel):
+    ok: bool = True
+    message: str
+    account_id: int | None = None
+    cancelled_enrollments: int = 0
+    ql_sync_summary: str = ""

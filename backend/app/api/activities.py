@@ -834,6 +834,8 @@ async def _sync_project_aggregated_to_ql(
             ql_id, var_name, exact_value, comment=comment, client=client
         )
         log_prefix = "[config.sh 同步]"
+        if ok:
+            await qinglong_async.sync_yyb_account_names_to_ql(ql_id, client=client)
     await run_in_threadpool(_record_panel_sync_log, project_id, target_kind, f"{log_prefix} {sync_msg}", ok)
     return ok, sync_msg
 

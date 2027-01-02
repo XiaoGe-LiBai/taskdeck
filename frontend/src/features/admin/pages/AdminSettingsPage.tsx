@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Archive, Download, HardDrive, Mail, Save, Send, Settings, Upload } from 'lucide-react'
+import { AlertTriangle, Archive, Coins, Download, HardDrive, Mail, Save, Send, Settings, ShieldCheck, Upload } from 'lucide-react'
 import {
   adminCreateAnnouncement,
   adminGetSettings,
@@ -27,7 +27,6 @@ import {
   AdminErrorCard,
   AdminListSkeleton,
   AdminModal,
-  AdminNoticeBanner,
   FieldLabel,
 } from '@/features/admin/components/AdminPrimitives'
 
@@ -214,9 +213,20 @@ export function AdminSettingsPage() {
   )
 }
 
+type SettingsTab = 'basic' | 'admission' | 'economy' | 'email' | 'backup'
+
+const SETTINGS_TABS: ReadonlyArray<{ value: SettingsTab; label: string; icon: React.ReactNode }> = [
+  { value: 'basic', label: '基础', icon: <Settings className="size-3.5" /> },
+  { value: 'admission', label: '准入', icon: <ShieldCheck className="size-3.5" /> },
+  { value: 'economy', label: '经济', icon: <Coins className="size-3.5" /> },
+  { value: 'email', label: '邮件', icon: <Mail className="size-3.5" /> },
+  { value: 'backup', label: '备份', icon: <HardDrive className="size-3.5" /> },
+]
+
 function AdminSettingsContent() {
   const qc = useQueryClient()
   const { push } = useToast()
+  const [activeTab, setActiveTab] = useState<SettingsTab>('basic')
   const [formValues, setFormValues] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
@@ -237,11 +247,20 @@ function AdminSettingsContent() {
 
   const extraItems = (settingsQuery.data?.items ?? []).filter((item) => !KNOWN_KEYS.has(item.key))
 
-  const validateAndBuildPayload = (): Record<string, string | number | Array<number>> | null => {
+  const validateAndBuildPayload = (
+    scope: 'basic' | 'admission' | 'economy',
+  ): Record<string, string | number | Array<number>> | null => {
     const errors: Record<string, string> = {}
     const payload: Record<string, string | number | Array<number>> = {}
 
-    for (const group of SETTING_GROUPS) {
+    const targetGroups =
+      scope === 'basic'
+        ? SETTING_GROUPS.filter((g) => g.eyebrow === 'SITE IDENTITY')
+        : scope === 'economy'
+          ? SETTING_GROUPS.filter((g) => g.eyebrow !== 'SITE IDENTITY')
+          : []
+
+    for (const group of targetGroups) {
       for (const field of group.fields) {
         const raw = (formValues[field.key] ?? '').trim()
         if (field.kind === 'string') {
@@ -295,47 +314,51 @@ function AdminSettingsContent() {
       }
     }
 
-    // Registration & admission settings
-    const inviteReqVal = (formValues.invite_code_required ?? 'false').trim().toLowerCase()
-    payload.invite_code_required = inviteReqVal === 'true' ? 'true' : 'false'
+    if (scope === 'admission') {
+      // Registration & admission settings
+      const inviteReqVal = (formValues.invite_code_required ?? 'false').trim().toLowerCase()
+      payload.invite_code_required = inviteReqVal === 'true' ? 'true' : 'false'
 
-    const domainModeVal = (formValues.email_domain_mode ?? 'all').trim().toLowerCase()
-    if (!['all', 'whitelist', 'blacklist'].includes(domainModeVal)) {
-      errors.email_domain_mode = '后缀策略必须为 all / whitelist / blacklist'
-    } else {
-      payload.email_domain_mode = domainModeVal
-    }
-    const wlVal = (formValues.email_domain_whitelist ?? '').trim()
-    const blVal = (formValues.email_domain_blacklist ?? '').trim()
-    if (domainModeVal === 'whitelist' && !wlVal) {
-      errors.email_domain_whitelist = '白名单模式下，允许的邮箱后缀不能为空'
-    }
-    payload.email_domain_whitelist = wlVal
-    payload.email_domain_blacklist = blVal
-
-    // Register bonus settings
-    const regBonusEnabled = (formValues.register_bonus_enabled ?? 'false').trim().toLowerCase()
-    payload.register_bonus_enabled = regBonusEnabled === 'true' ? 'true' : 'false'
-    const regBonusRaw = (formValues.register_bonus_points ?? '0').trim()
-    if (!/^\d+$/.test(regBonusRaw)) {
-      errors.register_bonus_points = '须为 0 ~ 100000 之间的非负整数（单位：分）'
-    } else {
-      const regBonusNum = Number(regBonusRaw)
-      if (!Number.isSafeInteger(regBonusNum) || regBonusNum < 0 || regBonusNum > 100000) {
-        errors.register_bonus_points = '须在 0 ~ 100000 之间（最高 1000.00 PTS）'
+      const domainModeVal = (formValues.email_domain_mode ?? 'all').trim().toLowerCase()
+      if (!['all', 'whitelist', 'blacklist'].includes(domainModeVal)) {
+        errors.email_domain_mode = '后缀策略必须为 all / whitelist / blacklist'
       } else {
-        payload.register_bonus_points = regBonusNum
+        payload.email_domain_mode = domainModeVal
+      }
+      const wlVal = (formValues.email_domain_whitelist ?? '').trim()
+      const blVal = (formValues.email_domain_blacklist ?? '').trim()
+      if (domainModeVal === 'whitelist' && !wlVal) {
+        errors.email_domain_whitelist = '白名单模式下，允许的邮箱后缀不能为空'
+      }
+      payload.email_domain_whitelist = wlVal
+      payload.email_domain_blacklist = blVal
+
+      // Register bonus settings
+      const regBonusEnabled = (formValues.register_bonus_enabled ?? 'false').trim().toLowerCase()
+      payload.register_bonus_enabled = regBonusEnabled === 'true' ? 'true' : 'false'
+      const regBonusRaw = (formValues.register_bonus_points ?? '0').trim()
+      if (!/^\d+$/.test(regBonusRaw)) {
+        errors.register_bonus_points = '须为 0 ~ 100000 之间的非负整数（单位：分）'
+      } else {
+        const regBonusNum = Number(regBonusRaw)
+        if (!Number.isSafeInteger(regBonusNum) || regBonusNum < 0 || regBonusNum > 100000) {
+          errors.register_bonus_points = '须在 0 ~ 100000 之间（最高 1000.00 PTS）'
+        } else {
+          payload.register_bonus_points = regBonusNum
+        }
       }
     }
 
-    for (const item of extraItems) {
-      const raw = formValues[item.key]
-      if (raw !== undefined) {
-        const trimmed = raw.trim()
-        if (trimmed === 'true' || trimmed === 'false') {
-          errors[item.key] = '系统设置接口禁止提交布尔值'
-        } else {
-          payload[item.key] = raw
+    if (scope === 'basic') {
+      for (const item of extraItems) {
+        const raw = formValues[item.key]
+        if (raw !== undefined) {
+          const trimmed = raw.trim()
+          if (trimmed === 'true' || trimmed === 'false') {
+            errors[item.key] = '系统设置接口禁止提交布尔值'
+          } else {
+            payload[item.key] = raw
+          }
         }
       }
     }
@@ -346,19 +369,24 @@ function AdminSettingsContent() {
   }
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const payload = validateAndBuildPayload()
+    mutationFn: async (scope: 'basic' | 'admission' | 'economy') => {
+      const payload = validateAndBuildPayload(scope)
       if (!payload) {
         throw new Error('部分配置项校验未通过，请检查红字提示')
       }
-      return unwrapOrThrow(
-        await adminUpdateSettings({
-          body: { settings: payload },
-        }),
-      )
+      return {
+        scope,
+        res: unwrapOrThrow(
+          await adminUpdateSettings({
+            body: { settings: payload },
+          }),
+        ),
+      }
     },
-    onSuccess: (res) => {
-      push(`已保存 ${res.items.length} 项系统设置`, 'sage')
+    onSuccess: ({ scope, res }) => {
+      const label =
+        scope === 'basic' ? '基础设置' : scope === 'admission' ? '准入设置' : '经济设置'
+      push(`已保存${label}（${res.items.length} 项）`, 'sage')
       void qc.invalidateQueries({ queryKey: ['admin-settings'] })
       void qc.invalidateQueries({ queryKey: ['auth-public-config'] })
     },
@@ -386,14 +414,13 @@ function AdminSettingsContent() {
   return (
     <>
       <AdminHeaderActions>
-        <PillButton
-          size="sm"
-          disabled={settingsQuery.isLoading || saveMutation.isPending}
-          onClick={() => saveMutation.mutate()}
-        >
-          <Save className="size-3.5" />
-          {saveMutation.isPending ? '保存中...' : '保存全部设置'}
-        </PillButton>
+        <div className="overflow-x-auto">
+          <SegmentedControl<SettingsTab>
+            value={activeTab}
+            onChange={setActiveTab}
+            options={SETTINGS_TABS}
+          />
+        </div>
       </AdminHeaderActions>
       {settingsQuery.isLoading ? (
         <AdminListSkeleton rows={4} />
@@ -405,19 +432,13 @@ function AdminSettingsContent() {
         />
       ) : (
         <div className="flex flex-col gap-5">
-          <AdminNoticeBanner
-            tone="sage"
-            code="VALIDATION"
-            title="严格类型与非负校验"
-            description="后端严格校验整数、数组与范围（禁止布尔值、惊喜池禁止负数、VIP 天数 >= 1、基点 100..10000、倍率 1.0..10.0）。"
-          />
-
-          <Card>
-            <CardHeaderMeta
-              eyebrow="REGISTRATION & ADMISSION"
-              title="注册与准入策略"
-            />
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+          {activeTab === 'admission' && (
+            <Card>
+              <CardHeaderMeta
+                eyebrow="REGISTRATION & ADMISSION"
+                title="注册与准入策略"
+              />
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
               <div>
                 <FieldLabel
                   label="邀请码是否必填"
@@ -569,13 +590,30 @@ function AdminSettingsContent() {
                 ) : null}
               </div>
             </div>
-          </Card>
+            <div className="mt-5 flex justify-end border-t border-line pt-4">
+              <PillButton
+                size="sm"
+                disabled={saveMutation.isPending}
+                onClick={() => saveMutation.mutate('admission')}
+              >
+                <Save className="size-3.5" />
+                {saveMutation.isPending ? '保存中...' : '保存准入设置'}
+              </PillButton>
+            </div>
+            </Card>
+          )}
 
-          <SmtpSettingsCard />
+          {activeTab === 'email' && <SmtpSettingsCard />}
 
-          <BackupRestoreCard />
+          {activeTab === 'backup' && <BackupRestoreCard />}
 
-          {SETTING_GROUPS.map((group) => (
+          {SETTING_GROUPS.filter((group) =>
+            activeTab === 'basic'
+              ? group.eyebrow === 'SITE IDENTITY'
+              : activeTab === 'economy'
+                ? group.eyebrow !== 'SITE IDENTITY'
+                : false,
+          ).map((group) => (
             <Card key={group.eyebrow}>
               <CardHeaderMeta eyebrow={group.eyebrow} title={group.title} />
               <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -619,7 +657,7 @@ function AdminSettingsContent() {
             </Card>
           ))}
 
-          {extraItems.length > 0 && (
+          {activeTab === 'basic' && extraItems.length > 0 && (
             <Card>
               <CardHeaderMeta
                 eyebrow="EXTRA KEYS"
@@ -653,20 +691,33 @@ function AdminSettingsContent() {
             </Card>
           )}
 
-          <AdminAnnouncementManager />
+          {activeTab === 'basic' && (
+            <div className="flex justify-end">
+              <PillButton
+                size="sm"
+                disabled={saveMutation.isPending}
+                onClick={() => saveMutation.mutate('basic')}
+              >
+                <Save className="size-3.5" />
+                {saveMutation.isPending ? '保存中...' : '保存基础设置'}
+              </PillButton>
+            </div>
+          )}
 
-          <div className="flex items-center justify-between gap-3">
-            <MonoLabel className="text-ink-faint">
-              共 {settingsQuery.data?.items.length ?? 0} 项配置
-            </MonoLabel>
-            <PillButton
-              disabled={saveMutation.isPending}
-              onClick={() => saveMutation.mutate()}
-            >
-              <Save className="size-4" />
-              {saveMutation.isPending ? '保存中...' : '保存全部设置'}
-            </PillButton>
-          </div>
+          {activeTab === 'economy' && (
+            <div className="flex justify-end">
+              <PillButton
+                size="sm"
+                disabled={saveMutation.isPending}
+                onClick={() => saveMutation.mutate('economy')}
+              >
+                <Save className="size-3.5" />
+                {saveMutation.isPending ? '保存中...' : '保存经济设置'}
+              </PillButton>
+            </div>
+          )}
+
+          {activeTab === 'basic' && <AdminAnnouncementManager />}
         </div>
       )}
     </>

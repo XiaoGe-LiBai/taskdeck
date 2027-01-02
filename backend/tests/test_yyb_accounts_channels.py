@@ -251,8 +251,18 @@ async def test_admin_sync_yyb_accounts_rbac_idempotency_and_offline_mark(app, mo
             db.flush()
             ep_id = ep.id
 
-        # First sync imports 2 accounts
-        r1 = tc.post(f"/api/me/accounts/sync-yyb?endpoint_id={ep_id}", headers=admin_hdrs)
+        # Default sync does NOT auto-import unbound accounts into admin's account
+        r0 = tc.post(f"/api/me/accounts/sync-yyb?endpoint_id={ep_id}", headers=admin_hdrs)
+        assert r0.status_code == 200
+        assert r0.json()["imported"] == 0
+        assert r0.json()["skipped"] == 2
+        assert tc.get("/api/me/accounts", headers=admin_hdrs).json()["slot_used"] == 0
+
+        # Explicit import_unbound=true imports 2 accounts
+        r1 = tc.post(
+            f"/api/me/accounts/sync-yyb?endpoint_id={ep_id}&import_unbound=true",
+            headers=admin_hdrs,
+        )
         assert r1.status_code == 200
         assert r1.json()["imported"] == 2
         assert r1.json()["updated"] == 0

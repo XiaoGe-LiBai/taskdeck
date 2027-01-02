@@ -1497,6 +1497,16 @@
               ],
               "title": "Endpoint Id"
             }
+          },
+          {
+            "name": "import_unbound",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Import Unbound"
+            }
           }
         ],
         "responses": {
@@ -2560,6 +2570,258 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminUserItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/yyb-accounts": {
+      "get": {
+        "tags": [
+          "admin-yyb-accounts"
+        ],
+        "summary": "List Admin Yyb Accounts",
+        "operationId": "adminListYybAccounts",
+        "parameters": [
+          {
+            "name": "endpoint_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Endpoint Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unbound",
+                "bound",
+                "missing"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "State"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminYybAccountListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/yyb-accounts/assign": {
+      "post": {
+        "tags": [
+          "admin-yyb-accounts"
+        ],
+        "summary": "Assign Yyb Account",
+        "operationId": "adminAssignYybAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAssignYybAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminYybAccountActionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/yyb-accounts/{account_id}/transfer": {
+      "post": {
+        "tags": [
+          "admin-yyb-accounts"
+        ],
+        "summary": "Transfer Yyb Account",
+        "operationId": "adminTransferYybAccount",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTransferYybAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminYybAccountActionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/yyb-accounts/{account_id}": {
+      "delete": {
+        "tags": [
+          "admin-yyb-accounts"
+        ],
+        "summary": "Admin Unbind Yyb Account",
+        "operationId": "adminUnbindYybAccount",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminYybAccountActionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/yyb-accounts/{account_id}/rebind-link": {
+      "post": {
+        "tags": [
+          "admin-yyb-accounts"
+        ],
+        "summary": "Admin Create Yyb Rebind Link",
+        "operationId": "adminCreateYybRebindLink",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateRebindLinkResponse"
                 }
               }
             }
@@ -6678,6 +6940,71 @@
         ],
         "title": "AdminAdjustPointsResponse"
       },
+      "AdminAssignYybAccountRequest": {
+        "properties": {
+          "endpoint_id": {
+            "type": "integer",
+            "title": "Endpoint Id"
+          },
+          "external_ref": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "External Ref"
+          },
+          "target_user_id": {
+            "type": "integer",
+            "title": "Target User Id"
+          },
+          "nickname": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Nickname",
+            "default": ""
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Remark",
+            "default": ""
+          },
+          "login_channel": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Login Channel",
+            "default": "pcmgr"
+          },
+          "yyb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yyb Id"
+          },
+          "avatar": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Avatar",
+            "default": ""
+          },
+          "force_slot": {
+            "type": "boolean",
+            "title": "Force Slot",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint_id",
+          "external_ref",
+          "target_user_id"
+        ],
+        "title": "AdminAssignYybAccountRequest"
+      },
       "AdminOrderListResponse": {
         "properties": {
           "items": {
@@ -7050,6 +7377,24 @@
         ],
         "title": "AdminResetPasswordResponse"
       },
+      "AdminTransferYybAccountRequest": {
+        "properties": {
+          "target_user_id": {
+            "type": "integer",
+            "title": "Target User Id"
+          },
+          "force_slot": {
+            "type": "boolean",
+            "title": "Force Slot",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_user_id"
+        ],
+        "title": "AdminTransferYybAccountRequest"
+      },
       "AdminUserItem": {
         "properties": {
           "id": {
@@ -7307,6 +7652,198 @@
         },
         "type": "object",
         "title": "AdminUserUpdateRequest"
+      },
+      "AdminYybAccountActionResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "cancelled_enrollments": {
+            "type": "integer",
+            "title": "Cancelled Enrollments",
+            "default": 0
+          },
+          "ql_sync_summary": {
+            "type": "string",
+            "title": "Ql Sync Summary",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "AdminYybAccountActionResponse"
+      },
+      "AdminYybAccountItem": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unbound",
+              "bound",
+              "missing"
+            ],
+            "title": "State"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "endpoint_id": {
+            "type": "integer",
+            "title": "Endpoint Id"
+          },
+          "endpoint_name": {
+            "type": "string",
+            "title": "Endpoint Name",
+            "default": ""
+          },
+          "endpoint_status": {
+            "type": "string",
+            "title": "Endpoint Status",
+            "default": "standby"
+          },
+          "external_ref": {
+            "type": "string",
+            "title": "External Ref"
+          },
+          "yyb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yyb Id"
+          },
+          "nickname": {
+            "type": "string",
+            "title": "Nickname",
+            "default": ""
+          },
+          "remark": {
+            "type": "string",
+            "title": "Remark",
+            "default": ""
+          },
+          "avatar": {
+            "type": "string",
+            "title": "Avatar",
+            "default": ""
+          },
+          "login_channel": {
+            "type": "string",
+            "title": "Login Channel",
+            "default": "pcmgr"
+          },
+          "upstream_status": {
+            "type": "string",
+            "title": "Upstream Status",
+            "default": ""
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "owner_email": {
+            "type": "string",
+            "title": "Owner Email",
+            "default": ""
+          },
+          "owner_nickname": {
+            "type": "string",
+            "title": "Owner Nickname",
+            "default": ""
+          },
+          "enrolled_projects_count": {
+            "type": "integer",
+            "title": "Enrolled Projects Count",
+            "default": 0
+          },
+          "local_status": {
+            "type": "string",
+            "title": "Local Status",
+            "default": ""
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "endpoint_id",
+          "external_ref"
+        ],
+        "title": "AdminYybAccountItem"
+      },
+      "AdminYybAccountListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminYybAccountItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "upstream_errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Upstream Errors"
+          }
+        },
+        "type": "object",
+        "title": "AdminYybAccountListResponse"
       },
       "AnnouncementItem": {
         "properties": {

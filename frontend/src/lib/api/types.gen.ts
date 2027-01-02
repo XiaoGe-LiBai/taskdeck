@@ -1008,6 +1008,48 @@ export type AdminAdjustPointsResponse = {
 };
 
 /**
+ * AdminAssignYybAccountRequest
+ */
+export type AdminAssignYybAccountRequest = {
+    /**
+     * Endpoint Id
+     */
+    endpoint_id: number;
+    /**
+     * External Ref
+     */
+    external_ref: string;
+    /**
+     * Target User Id
+     */
+    target_user_id: number;
+    /**
+     * Nickname
+     */
+    nickname?: string;
+    /**
+     * Remark
+     */
+    remark?: string;
+    /**
+     * Login Channel
+     */
+    login_channel?: string;
+    /**
+     * Yyb Id
+     */
+    yyb_id?: number | null;
+    /**
+     * Avatar
+     */
+    avatar?: string;
+    /**
+     * Force Slot
+     */
+    force_slot?: boolean;
+};
+
+/**
  * AdminOrderListResponse
  */
 export type AdminOrderListResponse = {
@@ -1212,6 +1254,20 @@ export type AdminResetPasswordResponse = {
 };
 
 /**
+ * AdminTransferYybAccountRequest
+ */
+export type AdminTransferYybAccountRequest = {
+    /**
+     * Target User Id
+     */
+    target_user_id: number;
+    /**
+     * Force Slot
+     */
+    force_slot?: boolean;
+};
+
+/**
  * AdminUserItem
  */
 export type AdminUserItem = {
@@ -1343,6 +1399,134 @@ export type AdminUserUpdateRequest = {
      * Remark
      */
     remark?: string | null;
+};
+
+/**
+ * AdminYybAccountActionResponse
+ */
+export type AdminYybAccountActionResponse = {
+    /**
+     * Ok
+     */
+    ok?: boolean;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Account Id
+     */
+    account_id?: number | null;
+    /**
+     * Cancelled Enrollments
+     */
+    cancelled_enrollments?: number;
+    /**
+     * Ql Sync Summary
+     */
+    ql_sync_summary?: string;
+};
+
+/**
+ * AdminYybAccountItem
+ */
+export type AdminYybAccountItem = {
+    /**
+     * State
+     */
+    state: 'unbound' | 'bound' | 'missing';
+    /**
+     * Account Id
+     */
+    account_id?: number | null;
+    /**
+     * Endpoint Id
+     */
+    endpoint_id: number;
+    /**
+     * Endpoint Name
+     */
+    endpoint_name?: string;
+    /**
+     * Endpoint Status
+     */
+    endpoint_status?: string;
+    /**
+     * External Ref
+     */
+    external_ref: string;
+    /**
+     * Yyb Id
+     */
+    yyb_id?: number | null;
+    /**
+     * Nickname
+     */
+    nickname?: string;
+    /**
+     * Remark
+     */
+    remark?: string;
+    /**
+     * Avatar
+     */
+    avatar?: string;
+    /**
+     * Login Channel
+     */
+    login_channel?: string;
+    /**
+     * Upstream Status
+     */
+    upstream_status?: string;
+    /**
+     * Owner User Id
+     */
+    owner_user_id?: number | null;
+    /**
+     * Owner Email
+     */
+    owner_email?: string;
+    /**
+     * Owner Nickname
+     */
+    owner_nickname?: string;
+    /**
+     * Enrolled Projects Count
+     */
+    enrolled_projects_count?: number;
+    /**
+     * Local Status
+     */
+    local_status?: string;
+    /**
+     * Updated At
+     */
+    updated_at?: string;
+};
+
+/**
+ * AdminYybAccountListResponse
+ */
+export type AdminYybAccountListResponse = {
+    /**
+     * Items
+     */
+    items?: Array<AdminYybAccountItem>;
+    /**
+     * Total
+     */
+    total?: number;
+    /**
+     * Counts
+     */
+    counts?: {
+        [key: string]: number;
+    };
+    /**
+     * Upstream Errors
+     */
+    upstream_errors?: Array<string>;
 };
 
 /**
@@ -5538,6 +5722,10 @@ export type SyncMyYybAccountsData = {
          * Endpoint Id
          */
         endpoint_id?: number | null;
+        /**
+         * Import Unbound
+         */
+        import_unbound?: boolean;
     };
     url: '/api/me/accounts/sync-yyb';
 };
@@ -6222,6 +6410,159 @@ export type AdminUpdateUserResponses = {
 };
 
 export type AdminUpdateUserResponse = AdminUpdateUserResponses[keyof AdminUpdateUserResponses];
+
+export type AdminListYybAccountsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Endpoint Id
+         */
+        endpoint_id?: number | null;
+        /**
+         * State
+         */
+        state?: 'all' | 'unbound' | 'bound' | 'missing';
+        /**
+         * Q
+         */
+        q?: string;
+    };
+    url: '/api/admin/yyb-accounts';
+};
+
+export type AdminListYybAccountsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminListYybAccountsError = AdminListYybAccountsErrors[keyof AdminListYybAccountsErrors];
+
+export type AdminListYybAccountsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminYybAccountListResponse;
+};
+
+export type AdminListYybAccountsResponse = AdminListYybAccountsResponses[keyof AdminListYybAccountsResponses];
+
+export type AdminAssignYybAccountData = {
+    body: AdminAssignYybAccountRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/yyb-accounts/assign';
+};
+
+export type AdminAssignYybAccountErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminAssignYybAccountError = AdminAssignYybAccountErrors[keyof AdminAssignYybAccountErrors];
+
+export type AdminAssignYybAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminYybAccountActionResponse;
+};
+
+export type AdminAssignYybAccountResponse = AdminAssignYybAccountResponses[keyof AdminAssignYybAccountResponses];
+
+export type AdminTransferYybAccountData = {
+    body: AdminTransferYybAccountRequest;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/admin/yyb-accounts/{account_id}/transfer';
+};
+
+export type AdminTransferYybAccountErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminTransferYybAccountError = AdminTransferYybAccountErrors[keyof AdminTransferYybAccountErrors];
+
+export type AdminTransferYybAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminYybAccountActionResponse;
+};
+
+export type AdminTransferYybAccountResponse = AdminTransferYybAccountResponses[keyof AdminTransferYybAccountResponses];
+
+export type AdminUnbindYybAccountData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/admin/yyb-accounts/{account_id}';
+};
+
+export type AdminUnbindYybAccountErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminUnbindYybAccountError = AdminUnbindYybAccountErrors[keyof AdminUnbindYybAccountErrors];
+
+export type AdminUnbindYybAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminYybAccountActionResponse;
+};
+
+export type AdminUnbindYybAccountResponse = AdminUnbindYybAccountResponses[keyof AdminUnbindYybAccountResponses];
+
+export type AdminCreateYybRebindLinkData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: number;
+    };
+    query?: never;
+    url: '/api/admin/yyb-accounts/{account_id}/rebind-link';
+};
+
+export type AdminCreateYybRebindLinkErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminCreateYybRebindLinkError = AdminCreateYybRebindLinkErrors[keyof AdminCreateYybRebindLinkErrors];
+
+export type AdminCreateYybRebindLinkResponses = {
+    /**
+     * Successful Response
+     */
+    200: CreateRebindLinkResponse;
+};
+
+export type AdminCreateYybRebindLinkResponse = AdminCreateYybRebindLinkResponses[keyof AdminCreateYybRebindLinkResponses];
 
 export type AdminListInvitesData = {
     body?: never;

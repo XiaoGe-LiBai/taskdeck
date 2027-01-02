@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AdminUserItem } from '@/lib/api/types.gen'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Coins, KeyRound, Mail, Plus, Search, Shield, Ticket, Trash2, UserCog } from 'lucide-react'
+import { Coins, KeyRound, Mail, Plus, Search, Shield, Smartphone, Ticket, Trash2, UserCog } from 'lucide-react'
 import {
   adminAdjustUserPoints,
   adminCreateInvite,
@@ -37,11 +37,16 @@ import {
   StatusBadge,
 } from '@/features/admin/components/AdminPrimitives'
 import { datetimeLocalToIso, isoToDatetimeLocal } from '@/features/admin/components/UnitHelpers'
+import {
+  AdminUserAccountsModal,
+  AdminYybAccountsTab,
+} from '@/features/admin/components/AdminYybAccountsTab'
 
-type UsersTab = 'users' | 'invites' | 'whitelist'
+type UsersTab = 'users' | 'accounts' | 'invites' | 'whitelist'
 
 const TAB_OPTIONS: ReadonlyArray<SegmentedOption<UsersTab>> = [
   { value: 'users', label: '用户管理', icon: <Shield className="size-3.5" /> },
+  { value: 'accounts', label: '托管账号', icon: <Smartphone className="size-3.5" /> },
   { value: 'invites', label: '邀请码', icon: <Ticket className="size-3.5" /> },
   { value: 'whitelist', label: '邮箱白名单', icon: <Mail className="size-3.5" /> },
 ]
@@ -87,6 +92,7 @@ function AdminUsersContent() {
   const [pointsNote, setPointsNote] = useState('')
 
   const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null)
+  const [accountsTarget, setAccountsTarget] = useState<AdminUserItem | null>(null)
   const [oneTimePwdModal, setOneTimePwdModal] = useState<{
     open: boolean
     email: string
@@ -614,6 +620,14 @@ function AdminUsersContent() {
                       <PillButton size="sm" variant="amber" onClick={() => setResetTarget(u)}>
                         重置密码
                       </PillButton>
+                      <PillButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setAccountsTarget(u)}
+                      >
+                        <Smartphone className="size-3.5" />
+                        托管账号{u.slot_used > 0 ? ` (${u.slot_used})` : ''}
+                      </PillButton>
                     </div>
                   </Card>
                 ))}
@@ -629,6 +643,8 @@ function AdminUsersContent() {
           )}
         </div>
       )}
+
+      {tab === 'accounts' && <AdminYybAccountsTab />}
 
       {tab === 'invites' && (
         <div className="flex flex-col gap-4">
@@ -1206,6 +1222,12 @@ function AdminUsersContent() {
           </div>
         </div>
       </AdminModal>
+
+      <AdminUserAccountsModal
+        open={Boolean(accountsTarget)}
+        user={accountsTarget}
+        onClose={() => setAccountsTarget(null)}
+      />
     </>
   )
 }

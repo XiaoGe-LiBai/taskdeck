@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.services.qinglong_async import (
     build_inject_export_line,
     build_wrapped_cron_command,
+    build_yyb_account_names_value,
     build_yyb_server_lines,
     derive_server_prefix,
     format_account_refs_value,
@@ -149,6 +150,24 @@ def test_write_config_sh_export_exact_multiline_and_clear() -> None:
     content, changed = write_config_sh_export_exact(content, "YYB_SERVER", "")
     assert changed is True
     assert "YYB_SERVER" not in content
+
+    names_val = build_yyb_account_names_value(
+        [
+            ("pcmgr:624663846", "春茶与暮影"),
+            ("pcmgr:385344680", '大号;="bad"$`'),
+            ("pcmgr:624663846", "重复应忽略"),
+        ]
+    )
+    assert names_val == "pcmgr:624663846=春茶与暮影;pcmgr:385344680=大号 bad"
+    cfg, changed = write_config_sh_export_exact(
+        'export antakidscny_wxid="pcmgr:624663846@pcmgr:385344680"\n',
+        "YYB_ACCOUNT_NAMES",
+        names_val,
+        comment="TaskDeck 账号备注/昵称映射",
+    )
+    assert changed is True
+    assert 'export antakidscny_wxid="pcmgr:624663846@pcmgr:385344680"' in cfg
+    assert 'export YYB_ACCOUNT_NAMES="pcmgr:624663846=春茶与暮影;pcmgr:385344680=大号 bad"' in cfg
 
 
 def test_admin_activity_pre_post_commands_crud(client: TestClient) -> None:

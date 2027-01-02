@@ -1628,6 +1628,68 @@ export const AdminAdjustPointsResponseSchema = {
     title: 'AdminAdjustPointsResponse'
 } as const;
 
+export const AdminAssignYybAccountRequestSchema = {
+    properties: {
+        endpoint_id: {
+            type: 'integer',
+            title: 'Endpoint Id'
+        },
+        external_ref: {
+            type: 'string',
+            maxLength: 128,
+            minLength: 1,
+            title: 'External Ref'
+        },
+        target_user_id: {
+            type: 'integer',
+            title: 'Target User Id'
+        },
+        nickname: {
+            type: 'string',
+            maxLength: 120,
+            title: 'Nickname',
+            default: ''
+        },
+        remark: {
+            type: 'string',
+            maxLength: 100,
+            title: 'Remark',
+            default: ''
+        },
+        login_channel: {
+            type: 'string',
+            maxLength: 32,
+            title: 'Login Channel',
+            default: 'pcmgr'
+        },
+        yyb_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Yyb Id'
+        },
+        avatar: {
+            type: 'string',
+            maxLength: 500,
+            title: 'Avatar',
+            default: ''
+        },
+        force_slot: {
+            type: 'boolean',
+            title: 'Force Slot',
+            default: false
+        }
+    },
+    type: 'object',
+    required: ['endpoint_id', 'external_ref', 'target_user_id'],
+    title: 'AdminAssignYybAccountRequest'
+} as const;
+
 export const AdminOrderListResponseSchema = {
     properties: {
         items: {
@@ -1952,6 +2014,23 @@ export const AdminResetPasswordResponseSchema = {
     title: 'AdminResetPasswordResponse'
 } as const;
 
+export const AdminTransferYybAccountRequestSchema = {
+    properties: {
+        target_user_id: {
+            type: 'integer',
+            title: 'Target User Id'
+        },
+        force_slot: {
+            type: 'boolean',
+            title: 'Force Slot',
+            default: false
+        }
+    },
+    type: 'object',
+    required: ['target_user_id'],
+    title: 'AdminTransferYybAccountRequest'
+} as const;
+
 export const AdminUserItemSchema = {
     properties: {
         id: {
@@ -2179,6 +2258,191 @@ export const AdminUserUpdateRequestSchema = {
     },
     type: 'object',
     title: 'AdminUserUpdateRequest'
+} as const;
+
+export const AdminYybAccountActionResponseSchema = {
+    properties: {
+        ok: {
+            type: 'boolean',
+            title: 'Ok',
+            default: true
+        },
+        message: {
+            type: 'string',
+            title: 'Message'
+        },
+        account_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Account Id'
+        },
+        cancelled_enrollments: {
+            type: 'integer',
+            title: 'Cancelled Enrollments',
+            default: 0
+        },
+        ql_sync_summary: {
+            type: 'string',
+            title: 'Ql Sync Summary',
+            default: ''
+        }
+    },
+    type: 'object',
+    required: ['message'],
+    title: 'AdminYybAccountActionResponse'
+} as const;
+
+export const AdminYybAccountItemSchema = {
+    properties: {
+        state: {
+            type: 'string',
+            enum: ['unbound', 'bound', 'missing'],
+            title: 'State'
+        },
+        account_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Account Id'
+        },
+        endpoint_id: {
+            type: 'integer',
+            title: 'Endpoint Id'
+        },
+        endpoint_name: {
+            type: 'string',
+            title: 'Endpoint Name',
+            default: ''
+        },
+        endpoint_status: {
+            type: 'string',
+            title: 'Endpoint Status',
+            default: 'standby'
+        },
+        external_ref: {
+            type: 'string',
+            title: 'External Ref'
+        },
+        yyb_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Yyb Id'
+        },
+        nickname: {
+            type: 'string',
+            title: 'Nickname',
+            default: ''
+        },
+        remark: {
+            type: 'string',
+            title: 'Remark',
+            default: ''
+        },
+        avatar: {
+            type: 'string',
+            title: 'Avatar',
+            default: ''
+        },
+        login_channel: {
+            type: 'string',
+            title: 'Login Channel',
+            default: 'pcmgr'
+        },
+        upstream_status: {
+            type: 'string',
+            title: 'Upstream Status',
+            default: ''
+        },
+        owner_user_id: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Owner User Id'
+        },
+        owner_email: {
+            type: 'string',
+            title: 'Owner Email',
+            default: ''
+        },
+        owner_nickname: {
+            type: 'string',
+            title: 'Owner Nickname',
+            default: ''
+        },
+        enrolled_projects_count: {
+            type: 'integer',
+            title: 'Enrolled Projects Count',
+            default: 0
+        },
+        local_status: {
+            type: 'string',
+            title: 'Local Status',
+            default: ''
+        },
+        updated_at: {
+            type: 'string',
+            title: 'Updated At',
+            default: ''
+        }
+    },
+    type: 'object',
+    required: ['state', 'endpoint_id', 'external_ref'],
+    title: 'AdminYybAccountItem'
+} as const;
+
+export const AdminYybAccountListResponseSchema = {
+    properties: {
+        items: {
+            items: {
+                '$ref': '#/components/schemas/AdminYybAccountItem'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        total: {
+            type: 'integer',
+            title: 'Total',
+            default: 0
+        },
+        counts: {
+            additionalProperties: {
+                type: 'integer'
+            },
+            type: 'object',
+            title: 'Counts'
+        },
+        upstream_errors: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Upstream Errors'
+        }
+    },
+    type: 'object',
+    title: 'AdminYybAccountListResponse'
 } as const;
 
 export const AnnouncementItemSchema = {

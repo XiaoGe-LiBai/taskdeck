@@ -1111,6 +1111,100 @@ async def sync_config_sh_exact(
             return False, f"同步 config.sh 异常：{type(exc).__name__}"
 
 
+def build_yyb_account_names_value(pairs: Iterable[tuple[str, str]]) -> str:
+    """Build sanitized `ref=name;ref2=name2` string for YYB_ACCOUNT_NAMES in config.sh."""
+    seen: set[str] = set()
+    parts: list[str] = []
+    for raw_ref, raw_name in pairs:
+        ref = (raw_ref or "").strip()
+        name = (raw_name or "").strip()
+        if not ref or not name or ref in seen:
+            continue
+        # Strip characters that could break `;`-delimited `k=v` parsing or shell quoting
+        for bad in (";", "=", "\r", "\n", '"', "'", "$", "`"):
+            name = name.replace(bad, " ")
+        name = " ".join(name.split())[:40]
+        if not name:
+            continue
+        seen.add(ref)
+        parts.append(f"{ref}={name}")
+    return ";".join(parts)
+
+
+def _load_yyb_account_names_sync(ql_endpoint_id: int | None) -> tuple[list[int], str]:
+    import json
+    from app.models import UserBoundAccount
+
+    with core_db.SessionLocal() as db:
+        if ql_endpoint_id is not None:
+            ep = db.get(ServiceEndpoint, ql_endpoint_id)
+            ep_ids = [ep.id] if (ep is not None and ep.kind == "qinglong" and ep.enabled) else []
+        else:
+            ep_ids = list(
+                db.scalars(
+                    select(ServiceEndpoint.id).where(
+                        ServiceEndpoint.kind == "qinglong",
+                        ServiceEndpoint.enabled.is_(True),
+                    )
+                ).all()
+            )
+        if not ep_ids:
+            return [], ""
+
+        rows = db.scalars(
+            select(UserBoundAccount)
+            .where(UserBoundAccount.channel == "yyb")
+            .order_by(UserBoundAccount.id.asc())
+        ).all()
+        pairs: list[tuple[str, str]] = []
+        for acct in rows:
+            display = (acct.remark or "").strip() or (acct.nickname or "").strip()
+            if not display:
+                continue
+            ref = (acct.external_ref or "").strip()
+            if ref:
+                pairs.append((ref, display))
+            if acct.meta_json:
+                try:
+                    meta = json.loads(acct.meta_json)
+                    if isinstance(meta, dict) and meta.get("yyb_id") is not None:
+                        yyb_id_str = str(meta["yyb_id"]).strip()
+                        if yyb_id_str and yyb_id_str != ref:
+                            pairs.append((yyb_id_str, display))
+                except ValueError:
+                    pass
+        return ep_ids, build_yyb_account_names_value(pairs)
+
+
+async def sync_yyb_account_names_to_ql(
+    ql_endpoint_id: int | None = None,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> None:
+    """Best-effort sync of `export YYB_ACCOUNT_NAMES="ref=name;..."` to QingLong config.sh.
+
+    Keeps activity variables (`antakidscny_wxid`, `nfsqsxs_wxid`, etc.) untouched and pure so
+    legacy multi-account separators (`@`, newline, `&`) never break.
+    """
+    try:
+        ep_ids, exact_value = await run_in_db(lambda _db: _load_yyb_account_names_sync(ql_endpoint_id))
+        if not ep_ids:
+            return
+        for ep_id in ep_ids:
+            try:
+                await sync_config_sh_exact(
+                    ep_id,
+                    "YYB_ACCOUNT_NAMES",
+                    exact_value,
+                    comment="TaskDeck 账号备注/昵称映射（供脚本日志显示，勿手动修改）",
+                    client=client,
+                )
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 async def sync_env_exact(
     endpoint_id: int | None,
     env_name: str,

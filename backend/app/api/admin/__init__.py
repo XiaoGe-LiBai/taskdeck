@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.admin import (
     access,
+    accounts,
     activities,
     audit,
     backups,
@@ -23,6 +24,7 @@ router = APIRouter(
 )
 
 router.include_router(users.router)
+router.include_router(accounts.router)
 router.include_router(access.router)
 router.include_router(cards.router)
 router.include_router(products.router)
